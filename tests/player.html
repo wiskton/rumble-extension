@@ -7,6 +7,7 @@
 <div class="video-footer-buttons"></div>
 <div id="videoPlayer">
   <video width="320" muted></video>
+  <div title=""></div><svg title="" width="1" height="1"></svg><div aria-label=""></div>
   <div title="Playback settings"><div id="icon"><svg width="20" height="20"></svg></div><div id="panel" style="position: absolute; display: none;"></div></div>
 </div>
 <span class="rum-shorts__screen__action"><rum-icon name="shorts__comments"></rum-icon></span>
@@ -72,6 +73,7 @@ if (params.has('chat')) setInterval(() => document.getElementById('chat').append
 new MutationObserver(list => { log.domChanges += list.length; }).observe(document.body, { childList: true, subtree: true });
 if (params.has('semteatro')) document.getElementById('theater').remove();
 if (params.has('porfora')) document.getElementById('theater').replaceChildren('Teatro');
+if (params.has('vazia')) panel.parentNode.replaceChildren();
 if (params.has('semsvg')) document.querySelector('#icon svg').remove();
 if (!params.has('semvideo')) load(params.has('cdn') ? 'https://cdn.example/a.webm' : '/a.webm');
 </script>

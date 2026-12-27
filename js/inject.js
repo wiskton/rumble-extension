@@ -102,6 +102,7 @@
     // boosted past 100%, and reused afterwards (createMediaElementSource
     // can only ever be called once per <video> and cannot be undone).
     var audioContext = null;
+    var boostIsWaiting = false;
     var videoGainNodes = new WeakMap();
 
     // Browsers output silence when audio from another site, loaded without
@@ -120,23 +121,25 @@
         }
         if (!canRouteAudio(video)) return;
 
-        try {
-            audioContext = audioContext || new AudioContext();
-            // Until the viewer interacts with the page the context stays
-            // suspended, and routing into it would mute the video. The next
-            // interaction tries again.
-            if (audioContext.state !== "running") {
-                audioContext.resume();
-                return;
+        // Browsers only allow new audio after an interaction with the page, or
+        // where they already let videos start with sound.
+        var activation = navigator.userActivation;
+        boostIsWaiting = !(!activation || activation.hasBeenActive || (!video.paused && !video.muted));
+        if (boostIsWaiting) return;
+
+        // Routing before the context is running would mute the video.
+        audioContext = audioContext || new AudioContext();
+        audioContext.resume().then(function () {
+            if (!videoGainNodes.has(video)) {
+                var node = audioContext.createGain();
+                audioContext.createMediaElementSource(video).connect(node);
+                node.connect(audioContext.destination);
+                videoGainNodes.set(video, node);
             }
-            var node = audioContext.createGain();
-            audioContext.createMediaElementSource(video).connect(node);
-            node.connect(audioContext.destination);
-            node.gain.value = gain;
-            videoGainNodes.set(video, node);
-        } catch (e) {
+            videoGainNodes.get(video).gain.value = gain;
+        }).catch(function (e) {
             debugLog("volume: could not set up a Web Audio gain node", e);
-        }
+        });
     }
 
     function applyVolume(video, state) {
@@ -307,7 +310,7 @@
         playerContainers().forEach(function (container) {
             container.querySelectorAll("[title], [aria-label]").forEach(function (el) {
                 // Links and long texts are other videos, not player buttons.
-                var name = el.title || el.getAttribute("aria-label");
+                var name = el.getAttribute("title") || el.getAttribute("aria-label") || "";
                 if (name.length <= 40 && !el.closest("a") && pattern.test(name)) found.push(el);
             });
         });
@@ -330,7 +333,7 @@
     function clickSettingsButton(gear) {
         // The rows live inside the gear too, each with an icon of its own.
         var icon = Array.from(gear.querySelectorAll("svg")).find(function (svg) { return !svg.closest("li"); });
-        simulateClick(icon || gear.firstElementChild);
+        simulateClick(icon || gear.firstElementChild || gear);
     }
 
     function menuIsOpen() {
@@ -401,7 +404,7 @@
         var wasPlaying = !video.paused;
 
         function finish() {
-            if (sync.openedByUs && !sync.cancelled && sync.gear.isConnected && menuIsOpen()) clickSettingsButton(sync.gear);
+            if (sync.gear && !sync.cancelled && sync.gear.isConnected && menuIsOpen()) clickSettingsButton(sync.gear);
             if (sync.gear) sync.gear.removeAttribute(SYNCING_ATTRIBUTE);
             menuSync = null;
             if (wasPlaying && video.paused && !sync.cancelled && video.isConnected) {
@@ -650,10 +653,10 @@
         var failedMessage = "Download failed. Reload the page and try again.";
 
         try {
-            failedMessage = rumbleText("downloadFailed");
             chrome.runtime.sendMessage({ type: "rumbleDownloadVideo", url: url, filename: filename }, function (response) {
                 finish(!chrome.runtime.lastError && response.ok);
             });
+            failedMessage = rumbleText("downloadFailed");
         } catch (e) {
             finish(false);
         }
@@ -692,7 +695,7 @@
     // --- Theater mode ----------------------------------------------------
     // Rumble's own button is clicked once per page, so a viewer who leaves
     // theater mode is not put back in it until the next video.
-    var theater = { page: "", tries: 0, clickedAt: -Infinity, done: false, enteredByUs: false };
+    var theater = { page: "", tries: 0, clickedAt: -Infinity, done: false, enteredByUs: false, timer: 0 };
 
     // Several signs, because missing it would make the retries below close
     // what the first click opened.
@@ -753,7 +756,9 @@
             theater.enteredByUs = true;
         }
         if (theater.tries === 0) return false; // no button here (yet)
-        setTimeout(syncWithPage, 800);
+        // A single timer, however many videos are asking for it.
+        clearTimeout(theater.timer);
+        theater.timer = setTimeout(syncWithPage, 800);
         return true;
     }
 
@@ -816,12 +821,8 @@
                     menuSync.cancelled = true;
                 }
 
-                // Boosting needs an interaction before the browser allows it.
-                if (type !== "wheel" && currentSettings.playbackEnabled && currentSettings.volume > 100) {
-                    if (audioContext && audioContext.state !== "running") {
-                        audioContext.resume().then(syncWithPage);
-                    }
-                }
+                // After this event the browser allows the volume boost.
+                if (boostIsWaiting) setTimeout(syncWithPage, 100);
             }, { capture: true, passive: true });
         });
 

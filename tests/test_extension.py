@@ -1,7 +1,7 @@
 """Testa a extensão de verdade num Chrome limpo, com um player que imita o do Rumble. Nada sai da máquina.
 
     pip install playwright   (e o Google Chrome e o ffmpeg do sistema)
-    python tests/test_extension.py [pasta da extensão]
+    python tests/test_extension.py [pasta da extensão] [parte do nome do teste]
 
 No fim mostra a cobertura: cada trecho de js/ que nenhum teste executou.
 """
@@ -45,7 +45,7 @@ class Rig:
         self.browser = await self.context.browser.new_browser_cdp_session()
         self.id = (await self.browser.send("Extensions.loadUnpacked", {"path": str(EXTENSION)}))["id"]
         await self.context.route("**/*", self.serve)
-        self.open_pages = []
+        self.open_pages, self.errors = [], []
         self.popup = await self.new_page(f"chrome-extension://{self.id}/index.html")
         await self.popup.locator("#rumble_resolution option").last.wait_for(state="attached")
         return self
@@ -54,12 +54,21 @@ class Rig:
         page = await self.context.new_page()
         await page.goto(url)
         cdp = await self.context.new_cdp_session(page)
+        # Tudo o que o Chrome mostraria no botão "Erros" da extensão.
+        cdp.on("Runtime.exceptionThrown", lambda e: self.note(e["exceptionDetails"]))
+        cdp.on("Log.entryAdded", lambda e: self.note(e["entry"]))
+        await cdp.send("Runtime.enable")
+        await cdp.send("Log.enable")
         await cdp.send("Profiler.enable")
         await cdp.send("Profiler.startPreciseCoverage", {"callCount": True, "detailed": True})
         self.open_pages.append((page, cdp))
         if url != "about:blank":
             await page.reload()  # só o que carrega depois de ligar a medição é medido trecho a trecho
         return page
+
+    def note(self, problem):
+        if "chrome-extension://" in json.dumps(problem):
+            self.errors.append(problem.get("exception", {}).get("description") or problem["text"])
 
     async def collect(self, page):
         """Junta o que o navegador diz ter executado desta página."""
@@ -311,6 +320,8 @@ async def aumentar_volume_nunca_deixa_mudo(rig):
     """Áudio de outro site sem CORS sai mudo se passar pelo ganho; nesse caso fica no volume normal."""
     for query, routed in (("?cdn", False), ("?cdn&cors", True), ("", True)):
         page = await rig.watch(query, volume=200)
+        await page.mouse.click(700, 600)
+        await page.wait_for_timeout(1000)
         got = await page.evaluate("() => { try { new AudioContext().createMediaElementSource(video); return false } catch (e) { return true } }")
         equal(got, routed, f"som passando pelo ganho em {query or 'mesmo site'}")
         equal((await state(page))["volume"], 1, "volume do player")
@@ -429,6 +440,12 @@ async def engrenagem_que_some(rig):
 
 
 @test
+async def engrenagem_vazia(rig):
+    page = await rig.watch("?vazia", speed=2)
+    equal(await page.evaluate("video.playbackRate"), 2, "velocidade")
+
+
+@test
 async def menu_que_pausa_o_video(rig):
     page = await rig.watch("?pausa", speed=2)
     equal(await page.evaluate("video.paused"), False, "vídeo pausado")
@@ -490,6 +507,8 @@ async def video_que_nunca_carrega(rig):
 @test
 async def volume_aumenta_diminui_e_volta(rig):
     page = await rig.watch("?volume", volume=200)
+    await page.mouse.click(700, 600)
+    await page.wait_for_timeout(1000)
     for volume, expected in ((150, 1), (50, 0.5), (100, 0.4)):
         await rig.save(volume=volume)
         await page.wait_for_timeout(400)
@@ -502,8 +521,9 @@ async def som_ja_usado_por_outro_programa(rig):
     messages = []
     page.on("console", lambda m: messages.append(m.text))
     await page.evaluate("localStorage.rumbleToolkitDebug = 1; window.c = new AudioContext(); c.createMediaElementSource(video).connect(c.destination)")
+    await page.mouse.click(700, 600)
     await rig.save(volume=200)
-    await page.wait_for_timeout(500)
+    await page.wait_for_timeout(1000)
     equal((await state(page))["volume"], 1, "volume")
     assert any("Rumble Toolkit" in m for m in messages), f"registro no console: {messages}"
 
@@ -614,6 +634,50 @@ async def controles_da_janela(rig):
     await popup.evaluate("navigator.clipboard.writeText = async t => { window.copiado = t }")
     await popup.click("#btc-copy")
     equal(await popup.evaluate("window.copiado"), address, "endereço copiado")
+
+
+@test
+async def extensao_recarregada_com_o_rumble_aberto(rig):
+    page = await rig.watch("?pt", speed=2, theaterMode=True)
+    label = await page.locator(".rumbles-count").inner_text()
+    await rig.browser.send("Extensions.loadUnpacked", {"path": str(EXTENSION)})
+    await page.evaluate("setInterval(() => document.body.append(document.createElement('i')), 300)")
+    await page.wait_for_timeout(1500)
+    await page.evaluate("nextVideo()")
+    await page.wait_for_timeout(2500)
+    equal(((await state(page))["rate"], await page.locator(".rumbles-count").inner_text()), (2, label), "a página antiga continua funcionando")
+    rig.open_pages = [item for item in rig.open_pages if item[0] is not rig.popup]  # a janela fecha junto
+
+
+async def mess(rig, seed):
+    """Página bagunçada com a pessoa clicando e mudando as opções. Nada pode dar erro."""
+    page = await rig.watch(("", "?pt", "?closes", "?semqualidade")[seed % 4], wait=100, speed=2, resolution="720", theaterMode=True)
+    page.on("dialog", lambda dialog: asyncio.ensure_future(dialog.dismiss()))
+    await page.evaluate((HERE / "chaos.js").read_text(encoding="utf-8"))
+
+    async def person():
+        for turn in range(9):
+            await rig.save(speed=(2, 10, 1, 0.5)[turn % 4], volume=(200, 0, 100)[turn % 3], resolution=("auto", "highest", "360")[turn % 3],
+                           theaterMode=turn % 2 == 0, playbackEnabled=turn % 5 != 4)
+            await page.mouse.click(30 + 40 * (turn % 8), 20 + 25 * (turn % 7))
+            await asyncio.sleep(0.8)
+    await asyncio.gather(person(), page.evaluate("s => chaos(s, 8000)", seed))
+    await rig.close(page)
+    equal(rig.errors, [], f"erros na bagunça {seed}")
+    page = await rig.watch("?pt", speed=2, resolution="720", wait=4000)
+    now = await state(page)
+    equal((now["speed"], now["quality"]), ("2×", "1280x720, 2.1 mbps"), "página normal depois da bagunça")
+
+
+def add_messes():
+    for seed in range(1, 9):
+        async def run(rig, seed=seed):
+            await mess(rig, seed)
+        run.__name__ = f"pagina_baguncada_{seed}"
+        TESTS.append(run)
+
+
+add_messes()
 
 
 @test
@@ -736,6 +800,8 @@ def coverage():
 
 
 async def main():
+    only = sys.argv[2] if len(sys.argv) > 2 else ""
+    chosen = [t for t in TESTS if only in t.__name__]
     with tempfile.TemporaryDirectory() as folder:
         file = Path(folder, "a.webm")
         subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=160x90:r=10:d=90", "-f", "lavfi", "-i", "sine=d=90",
@@ -748,13 +814,14 @@ async def main():
                 try:
                     async with Rig(playwright, media, not hasattr(function, "blocked")) as rig:
                         await asyncio.wait_for(function(rig), 45)
+                        equal(rig.errors, [], "erros que o Chrome mostraria")
                     print("ok    ", function.__name__)
                 except Exception as error:
                     failed.append(function)
                     print("FALHOU", function.__name__, "—", str(error).splitlines()[0][:230] if str(error) else type(error).__name__)
-        await asyncio.gather(*map(run, sorted(TESTS, key=lambda f: f.__name__ != "video_que_nunca_carrega")))
-    print(f"{len(TESTS) - len(failed)} de {len(TESTS)} certos")
-    return coverage() or bool(failed)
+        await asyncio.gather(*map(run, sorted(chosen, key=lambda f: f.__name__ != "video_que_nunca_carrega")))
+    print(f"{len(chosen) - len(failed)} de {len(chosen)} certos")
+    return bool(failed) if only else coverage() or bool(failed)
 
 
 sys.exit(asyncio.run(main()))

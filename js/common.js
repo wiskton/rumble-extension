@@ -56,8 +56,13 @@ var RUMBLE_LANGUAGES = [
 var RUMBLE_LANGUAGE_AUTO = { code: "auto", texts: {} };
 var rumbleLanguage = RUMBLE_LANGUAGE_AUTO;
 
+var rumbleTextCache = {};
+
+// When the extension is updated, pages already open keep running the old
+// script without access to it: they go on with the texts read before.
 function rumbleText(key) {
-    return rumbleLanguage.texts[key] || chrome.i18n.getMessage(key);
+    if (chrome.runtime && chrome.runtime.id) rumbleTextCache[key] = chrome.i18n.getMessage(key);
+    return rumbleLanguage.texts[key] || rumbleTextCache[key] || "";
 }
 
 // Only for extension pages: a website cannot read the translation files.
