@@ -1,0 +1,71 @@
+{
+  "extName": {
+    "message": "Rumble Toolkit"
+  },
+  "extDescription": {
+    "message": "Rumble.com에서 재생 속도와 해상도를 조절하고 동영상을 다운로드하세요(라이브 제외)"
+  },
+  "playbackFeatureLabel": {
+    "message": "속도 및 볼륨"
+  },
+  "speedLabel": {
+    "message": "재생 속도"
+  },
+  "volumeLabel": {
+    "message": "볼륨 증폭"
+  },
+  "resolutionLabel": {
+    "message": "동영상 해상도"
+  },
+  "theaterLabel": {
+    "message": "영화관 모드로 열기"
+  },
+  "saveButton": {
+    "message": "저장"
+  },
+  "savedMessage": {
+    "message": "설정이 저장되었습니다!"
+  },
+  "resolutionAuto": {
+    "message": "자동"
+  },
+  "resolutionHighest": {
+    "message": "최고 화질"
+  },
+  "resolutionLowest": {
+    "message": "최저 화질"
+  },
+  "badgePrefix": {
+    "message": "속도"
+  },
+  "footerHeart": {
+    "message": "확장 프로그램이 마음에 드시나요? ❤️"
+  },
+  "footerSupportLabel": {
+    "message": "비트코인으로 후원하실 수 있습니다:"
+  },
+  "footerFollowLabel": {
+    "message": "팔로우하기"
+  },
+  "footerCredit": {
+    "message": "개발자:"
+  },
+  "btcCopyTitle": {
+    "message": "비트코인 주소 복사"
+  },
+  "btcCopied": {
+    "message": "주소가 복사되었습니다!"
+  },
+  "downloadButton": {
+    "message": "다운로드"
+  },
+  "downloadUnavailable": {
+    "message": "이 동영상은 다운로드할 수 없습니다."
+  },
+  "downloadFailed": {
+    "message": "다운로드에 실패했습니다. 다시 시도해 주세요."
+  },
+  "downloadLiveUnavailable": {
+    "message": "라이브 방송은 다운로드할 수 없습니다."
+  }
+}

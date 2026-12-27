@@ -6,6 +6,7 @@
 No fim mostra a cobertura: cada trecho de js/ que nenhum teste executou.
 """
 import asyncio
+import json
 import re
 import shutil
 import subprocess
@@ -567,6 +568,24 @@ async def controles_da_janela(rig):
     await popup.evaluate("navigator.clipboard.writeText = async t => { window.copiado = t }")
     await popup.click("#btc-copy")
     equal(await popup.evaluate("window.copiado"), address, "endereço copiado")
+
+
+@test
+async def todos_os_idiomas_completos_e_cabendo_na_janela(rig):
+    texts = {f.parent.name: {k: v["message"] for k, v in json.loads(f.read_text(encoding="utf-8")).items()}
+             for f in (EXTENSION / "_locales").glob("*/messages.json")}
+    equal(sorted(texts), ["de", "en", "es", "fr", "ja", "ko", "pt_BR", "ru"], "idiomas")
+    for language, messages in texts.items():
+        equal(sorted(messages), sorted(texts["en"]), f"textos em {language}")
+        assert all(messages.values()) and len(messages["extDescription"]) <= 132, f"texto vazio ou descrição longa em {language}"
+        page = await rig.context.new_page()
+        await page.set_viewport_size({"width": 340, "height": 640})
+        await page.add_init_script(f"chrome.i18n.getMessage = key => ({json.dumps(messages)})[key]")
+        await page.goto(f"chrome-extension://{rig.id}/index.html")
+        await page.locator("#rumble_resolution option").last.wait_for(state="attached")
+        cut = await page.evaluate("[...document.querySelectorAll('body, label, button, p, span')].filter(e => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline').map(e => e.id || e.className || e.tagName)")
+        equal(cut, [], f"textos que não cabem em {language}")
+        await page.close()
 
 
 @test

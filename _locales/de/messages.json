@@ -1,0 +1,71 @@
+{
+  "extName": {
+    "message": "Rumble Toolkit"
+  },
+  "extDescription": {
+    "message": "Wiedergabegeschwindigkeit und Auflösung steuern und Videos (außer Livestreams) auf Rumble.com herunterladen"
+  },
+  "playbackFeatureLabel": {
+    "message": "Geschwindigkeit & Lautstärke"
+  },
+  "speedLabel": {
+    "message": "Geschwindigkeit"
+  },
+  "volumeLabel": {
+    "message": "Lautstärke"
+  },
+  "resolutionLabel": {
+    "message": "Videoauflösung"
+  },
+  "theaterLabel": {
+    "message": "Im Kinomodus öffnen"
+  },
+  "saveButton": {
+    "message": "Speichern"
+  },
+  "savedMessage": {
+    "message": "Einstellungen gespeichert!"
+  },
+  "resolutionAuto": {
+    "message": "Automatisch"
+  },
+  "resolutionHighest": {
+    "message": "Höchste verfügbare"
+  },
+  "resolutionLowest": {
+    "message": "Niedrigste verfügbare"
+  },
+  "badgePrefix": {
+    "message": "Geschwindigkeit"
+  },
+  "footerHeart": {
+    "message": "Gefällt dir die Erweiterung? ❤️"
+  },
+  "footerSupportLabel": {
+    "message": "Du kannst mit einer Bitcoin-Spende helfen:"
+  },
+  "footerFollowLabel": {
+    "message": "Folge mir"
+  },
+  "footerCredit": {
+    "message": "Entwickelt von"
+  },
+  "btcCopyTitle": {
+    "message": "Bitcoin-Adresse kopieren"
+  },
+  "btcCopied": {
+    "message": "Adresse kopiert!"
+  },
+  "downloadButton": {
+    "message": "Herunterladen"
+  },
+  "downloadUnavailable": {
+    "message": "Dieses Video kann nicht heruntergeladen werden."
+  },
+  "downloadFailed": {
+    "message": "Download fehlgeschlagen. Bitte versuche es erneut."
+  },
+  "downloadLiveUnavailable": {
+    "message": "Livestreams können nicht heruntergeladen werden."
+  }
+}
