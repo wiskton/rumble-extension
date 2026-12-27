@@ -17,6 +17,9 @@
   "resolutionLabel": {
     "message": "Resolução do vídeo"
   },
+  "theaterLabel": {
+    "message": "Abrir no modo teatro"
+  },
   "saveButton": {
     "message": "Salvar"
   },

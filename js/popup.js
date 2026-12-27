@@ -9,6 +9,7 @@ document.addEventListener("DOMContentLoaded", function () {
     document.getElementById("label-speed").textContent = chrome.i18n.getMessage("speedLabel");
     document.getElementById("label-volume").textContent = chrome.i18n.getMessage("volumeLabel");
     document.getElementById("label-resolution").textContent = chrome.i18n.getMessage("resolutionLabel");
+    document.getElementById("label-theater").textContent = chrome.i18n.getMessage("theaterLabel");
     document.getElementById("btsend").textContent = chrome.i18n.getMessage("saveButton");
     document.getElementById("footer-support-label").textContent = chrome.i18n.getMessage("footerSupportLabel");
     document.getElementById("footer-follow-label").textContent = chrome.i18n.getMessage("footerFollowLabel");
@@ -20,6 +21,7 @@ document.addEventListener("DOMContentLoaded", function () {
     var volumeSlider = document.getElementById("rumble_volume");
     var volumeValueInput = document.getElementById("rumble_volume_value");
     var resolutionSelect = document.getElementById("rumble_resolution");
+    var theaterToggle = document.getElementById("rumble_theater");
     var saveButton = document.getElementById("btsend");
     var presetButtons = [1, 1.25, 1.5, 1.75, 2].map(function (speed) {
         var button = document.createElement("button");
@@ -85,6 +87,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     rumbleGetSettings(function (settings) {
         playbackEnabledToggle.checked = settings.playbackEnabled !== false;
+        theaterToggle.checked = settings.theaterMode;
         setPairValue(speedSlider, speedValueInput, settings.speed, 1, RUMBLE_SPEED_MIN, RUMBLE_SPEED_MAX);
         setPairValue(volumeSlider, volumeValueInput, settings.volume, 100, 0, RUMBLE_VOLUME_MAX);
         updatePresets();
@@ -104,7 +107,8 @@ document.addEventListener("DOMContentLoaded", function () {
             speed: rumbleClamp(speedValueInput.value, 1, RUMBLE_SPEED_MIN, RUMBLE_SPEED_MAX),
             volume: rumbleClamp(volumeValueInput.value, 100, 0, RUMBLE_VOLUME_MAX),
             playbackEnabled: playbackEnabledToggle.checked,
-            resolution: resolutionSelect.value
+            resolution: resolutionSelect.value,
+            theaterMode: theaterToggle.checked
         };
         // Show what is actually saved when something out of range was typed.
         setPairValue(speedSlider, speedValueInput, settings.speed, 1, RUMBLE_SPEED_MIN, RUMBLE_SPEED_MAX);

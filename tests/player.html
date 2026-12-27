@@ -3,13 +3,15 @@
 <!-- Imita o player do Rumble (observado em 10/2026): as linhas do menu só existem com ele aberto, o clique
      vale na div de dentro da engrenagem e o valor atual fica no cabeçalho de cada seção. -->
 <body>
-<button class="js-media-subscribe">Follow</button>
+<div><button class="js-media-subscribe">Follow</button></div>
 <div class="video-footer-buttons"></div>
 <div id="videoPlayer">
   <video width="320" muted></video>
   <div title="Playback settings"><div id="icon"><svg width="20" height="20"></svg></div><div id="panel" style="position: absolute; display: none;"></div></div>
 </div>
 <span class="rum-shorts__screen__action"><rum-icon name="shorts__comments"></rum-icon></span>
+<div id="theaterVideoPlayer"></div>
+<button title="Toggle theater mode" id="theater">Teatro</button>
 <button id="manual">1.25x e volume 30%</button>
 <div id="chat"></div>
 <script>
@@ -29,15 +31,23 @@ function row(text, onclick) {
 }
 function render() {
   panel.replaceChildren();
-  row('Speed ' + speed);
+  if (!params.has('semcabecalho')) row('Speed ' + speed);
   speeds.forEach(t => row(t, () => { speed = t; video.playbackRate = t === 'Normal' ? 1 : parseFloat(t); }));
-  row('Quality ' + qualityHeader());
-  if (video.readyState > 0) qualities.forEach(t => row(t, () => { quality = t; load(video.src.split('#')[0].split('?')[0] + '?q=' + qualities.indexOf(t)); }));
+  if (!params.has('semcabecalho')) row('Quality ' + qualityHeader());
+  if (video.readyState > 0 && !params.has('semqualidade')) qualities.forEach(t => t === 'auto' && params.has('semauto') || row(t, () => { quality = t; load(video.src.split('#')[0].split('?')[0] + '?q=' + qualities.indexOf(t)); }));
 }
-function open() { render(); panel.style.display = 'block'; log.opens++; if (getComputedStyle(panel).visibility === 'visible') log.visibleOpens++; }
+function open() { if (params.has('some')) return void document.querySelector('[title="Playback settings"]').remove(); if (params.has('pausa')) video.pause(); if (params.has('comsom')) video.muted = false; if (params.has('morto')) { log.opens++; return; } render(); panel.style.display = 'block'; log.opens++; if (getComputedStyle(panel).visibility === 'visible') log.visibleOpens++; }
 function close() { panel.replaceChildren(); panel.style.display = 'none'; }
 document.getElementById('icon').onclick = () => panel.children.length ? close() : open();
 document.getElementById('manual').onclick = () => { video.volume = 0.3; video.playbackRate = 1.25; };
+let deaf = params.has('deaf');
+document.getElementById('theater').onclick = () => {
+  log.theater = (log.theater || 0) + 1;
+  if (deaf) return void (deaf = params.has('quebrado'));
+  const on = document.body.classList.toggle('theater-mode');
+  document.getElementById(on ? 'theaterVideoPlayer' : 'videoPlayer').append(...document.getElementById(on ? 'videoPlayer' : 'theaterVideoPlayer').children);
+  video.play();
+};
 if (params.has('volume')) video.volume = 0.4;
 function load(src) { video.src = src; video.play(); }
 if (params.has('cors')) video.crossOrigin = 'anonymous';
@@ -45,5 +55,7 @@ window.nextVideo = () => { history.pushState({}, '', '/v2-outro.html'); quality 
 window.state = () => ({ rate: video.playbackRate, volume: video.volume, speed, quality, open: panel.children.length > 0, visibility: getComputedStyle(panel).visibility });
 if (params.has('chat')) setInterval(() => document.getElementById('chat').append(document.createElement('p')), 100);
 new MutationObserver(list => { log.domChanges += list.length; }).observe(document.body, { childList: true, subtree: true });
-load(params.has('cdn') ? 'https://cdn.example/a.webm' : '/a.webm');
+if (params.has('semteatro')) document.getElementById('theater').remove();
+if (params.has('semsvg')) document.querySelector('#icon svg').remove();
+if (!params.has('semvideo')) load(params.has('cdn') ? 'https://cdn.example/a.webm' : '/a.webm');
 </script>

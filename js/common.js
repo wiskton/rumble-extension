@@ -8,7 +8,8 @@ var RUMBLE_DEFAULT_SETTINGS = {
     speed: 1,
     volume: 100,
     playbackEnabled: true,
-    resolution: "auto"
+    resolution: "auto",
+    theaterMode: false
 };
 
 // "auto"/"highest"/"lowest" are relative to whatever qualities Rumble
@@ -32,7 +33,8 @@ function rumbleNormalizeSettings(settings) {
         speed: speed > 0 ? rumbleClamp(speed, 1, RUMBLE_SPEED_MIN, RUMBLE_SPEED_MAX) : 1,
         volume: rumbleClamp(settings.volume, 100, 0, RUMBLE_VOLUME_MAX),
         playbackEnabled: settings.playbackEnabled !== false,
-        resolution: RUMBLE_RESOLUTION_OPTIONS.indexOf(settings.resolution) === -1 ? "auto" : settings.resolution
+        resolution: RUMBLE_RESOLUTION_OPTIONS.indexOf(settings.resolution) === -1 ? "auto" : settings.resolution,
+        theaterMode: settings.theaterMode === true
     };
 }
 
@@ -45,11 +47,11 @@ function rumbleGetSettings(callback) {
             settings[prop] = RUMBLE_DEFAULT_SETTINGS[prop];
         }
 
-        if (result && result[RUMBLE_STORAGE_KEY]) {
+        if (result[RUMBLE_STORAGE_KEY]) {
             for (var key in result[RUMBLE_STORAGE_KEY]) {
                 settings[key] = result[RUMBLE_STORAGE_KEY][key];
             }
-        } else if (result && result[RUMBLE_LEGACY_STORAGE_KEY] !== undefined) {
+        } else if (result[RUMBLE_LEGACY_STORAGE_KEY] !== undefined) {
             var legacySpeed = parseFloat(result[RUMBLE_LEGACY_STORAGE_KEY]);
             if (!isNaN(legacySpeed) && legacySpeed > 0) {
                 settings.speed = legacySpeed;
@@ -65,7 +67,7 @@ function rumbleSaveSettings(settings, callback) {
     toSave[RUMBLE_STORAGE_KEY] = settings;
     chrome.storage.local.set(toSave, function () {
         chrome.storage.local.remove(RUMBLE_LEGACY_STORAGE_KEY, function () {
-            if (callback) callback();
+            callback();
         });
     });
 }

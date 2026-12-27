@@ -6,6 +6,7 @@ Browser extension to control **playback speed** and **video resolution**, and **
 
 - Set a custom playback speed (0.25x to 10x, in 0.25 steps) and a volume gain (0% to 300%, boosting past 100% via a Web Audio gain node since a plain `<video>` can't go louder than its original volume) via sliders, automatically applied to every Rumble video you watch — with a single toggle to turn both off at once. Speed or volume changed in the player itself is kept until the next video.
 - Force a preferred video resolution (Auto, Highest available, Lowest available, or a specific target like 1080p/720p/480p/360p/240p) — useful on slow connections or to save data.
+- Open every video in theater mode (optional, off by default). Leaving it by hand is respected until the next video.
 - Download button to save the video file directly — next to the channel's Follow button on a regular watch page, and next to the Comments action on the Shorts feed. Only shown for regular videos (VOD): live streams and live replays have no downloadable file behind them (they're served as a MediaSource/HLS stream), so the button stays hidden for those.
 - Works across Rumble's single-page navigation: settings keep applying as you move from video to video without reloading the page.
 - Small speed indicator shown under the player.

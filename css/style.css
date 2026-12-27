@@ -132,6 +132,11 @@ select {
     cursor: pointer;
 }
 
+.setting {
+    cursor: pointer;
+}
+
+.setting,
 .field label {
     font-weight: 550;
 }
@@ -202,12 +207,13 @@ input[type="range"] {
     transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.presets button:hover:enabled {
+.presets button:hover {
     background: var(--surface-hover);
     color: var(--text);
 }
 
-.presets button[aria-pressed="true"] {
+.presets button[aria-pressed="true"],
+.presets button[aria-pressed="true"]:hover {
     background: rgba(133, 199, 66, 0.18);
     color: var(--accent-hover);
 }

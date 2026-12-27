@@ -17,6 +17,9 @@
   "resolutionLabel": {
     "message": "Разрешение видео"
   },
+  "theaterLabel": {
+    "message": "Открывать в режиме театра"
+  },
   "saveButton": {
     "message": "Сохранить"
   },

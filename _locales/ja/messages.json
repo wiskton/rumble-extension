@@ -17,6 +17,9 @@
   "resolutionLabel": {
     "message": "動画の解像度"
   },
+  "theaterLabel": {
+    "message": "シアターモードで開く"
+  },
   "saveButton": {
     "message": "保存"
   },
