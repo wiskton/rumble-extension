@@ -18,8 +18,9 @@
 const params = new URLSearchParams(location.search);
 const video = document.querySelector('video'), panel = document.getElementById('panel');
 const log = window.log = { opens: 0, visibleOpens: 0, rows: [], domChanges: 0 };
-let speed = 'Normal', quality = 'auto';
-const speeds = ['0.5×', 'Normal', '1.5×', '2×'];
+const pt = params.has('pt'), normal = pt ? '1×' : 'Normal';
+let speed = normal, quality = 'auto';
+const speeds = ['0.5×', normal, '1.5×', '2×'];
 const qualities = ['auto', '1920x1080, 6.1 mbps', '1280x720, 2.1 mbps', '640x360, 700 kbps', '640x360, 220 kbps'];
 const qualityHeader = () => quality === 'auto' ? 'auto' : quality.split(', ')[1];
 function row(text, onclick) {
@@ -29,14 +30,27 @@ function row(text, onclick) {
   if (onclick) li.onclick = () => { log.rows.push(text); onclick(); if (params.has('closes')) close(); else render(); };
   panel.append(li);
 }
+function header(name, value) {
+  row('');
+  panel.lastChild.append(Object.assign(document.createElement('span'), { textContent: name }), Object.assign(document.createElement('b'), { textContent: value }));
+}
+if (pt) {
+  document.querySelector('[title="Playback settings"]').title = 'Configurações de reprodução';
+  const theater = document.getElementById('theater');
+  theater.removeAttribute('title');
+  theater.setAttribute('aria-label', 'Alternar modo teatro');
+  document.getElementById('videoPlayer').insertAdjacentHTML('afterbegin', '<a href="#outro-video" title="Cinema e teatro">Próximo</a>');
+  document.getElementById('videoPlayer').append(theater);
+}
+if (params.has('outro')) document.querySelector('[title="Playback settings"]').title = 'Afspeelopties';
 function render() {
   panel.replaceChildren();
-  if (!params.has('semcabecalho')) row('Speed ' + speed);
-  speeds.forEach(t => row(t, () => { speed = t; video.playbackRate = t === 'Normal' ? 1 : parseFloat(t); }));
-  if (!params.has('semcabecalho')) row('Quality ' + qualityHeader());
+  if (!params.has('semcabecalho')) header(pt ? 'Velocidade' : 'Speed ', speed);
+  speeds.forEach(t => row(t, () => { speed = t; video.playbackRate = t === normal ? 1 : parseFloat(t); }));
+  if (!params.has('semcabecalho')) header(pt ? 'Qualidade' : 'Quality ', qualityHeader());
   if (video.readyState > 0 && !params.has('semqualidade')) qualities.forEach(t => t === 'auto' && params.has('semauto') || row(t, () => { quality = t; load(video.src.split('#')[0].split('?')[0] + '?q=' + qualities.indexOf(t)); }));
 }
-function open() { if (params.has('some')) return void document.querySelector('[title="Playback settings"]').remove(); if (params.has('pausa')) video.pause(); if (params.has('comsom')) video.muted = false; if (params.has('morto')) { log.opens++; return; } render(); panel.style.display = 'block'; log.opens++; if (getComputedStyle(panel).visibility === 'visible') log.visibleOpens++; }
+function open() { if (params.has('some')) return void panel.parentNode.remove(); if (params.has('pausa')) video.pause(); if (params.has('comsom')) video.muted = false; if (params.has('morto')) { log.opens++; return; } render(); panel.style.display = 'block'; log.opens++; if (getComputedStyle(panel).visibility === 'visible') log.visibleOpens++; }
 function close() { panel.replaceChildren(); panel.style.display = 'none'; }
 document.getElementById('icon').onclick = () => panel.children.length ? close() : open();
 document.getElementById('manual').onclick = () => { video.volume = 0.3; video.playbackRate = 1.25; };
@@ -52,7 +66,7 @@ document.getElementById(params.has('porfora') ? 'theater' : 'theater-icon').oncl
 if (params.has('volume')) video.volume = 0.4;
 function load(src) { video.src = src; video.play(); }
 if (params.has('cors')) video.crossOrigin = 'anonymous';
-window.nextVideo = () => { history.pushState({}, '', '/v2-outro.html'); quality = 'auto'; speed = 'Normal'; load('/b.webm'); };
+window.nextVideo = () => { history.pushState({}, '', '/v2-outro.html'); quality = 'auto'; speed = normal; load('/b.webm'); };
 window.state = () => ({ rate: video.playbackRate, volume: video.volume, speed, quality, open: panel.children.length > 0, visibility: getComputedStyle(panel).visibility });
 if (params.has('chat')) setInterval(() => document.getElementById('chat').append(document.createElement('p')), 100);
 new MutationObserver(list => { log.domChanges += list.length; }).observe(document.body, { childList: true, subtree: true });

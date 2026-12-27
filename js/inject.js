@@ -227,22 +227,30 @@
         return results;
     }
 
-    var SPEED_ITEM_PATTERN = /^(normal|\d+(?:[.,]\d+)?\s*[x×])$/i;
+    // Rumble translates its player, so nothing here can depend on English.
+    var NORMAL_WORDS = "normale?|обычн\\S*|標準|보통";
+    var AUTO_WORDS = "auto|automátic[oa]|automatique|automatisch|авто\\S*|自動|자동";
+    var SPEED_ITEM_PATTERN = new RegExp("^(" + NORMAL_WORDS + "|\\d+(?:[.,]\\d+)?\\s*[x×])$", "i");
+    // Section headers: a name followed by the value in use ("Velocidade 1×").
+    var SPEED_HEADER_PATTERN = new RegExp("^\\D+?(" + NORMAL_WORDS + "|\\d+(?:[.,]\\d+)?\\s*[x×])$", "i");
+    var QUALITY_HEADER_PATTERN = new RegExp("^\\D+?(" + AUTO_WORDS + "|[\\d.,]+\\s*[km]bps)$", "i");
+    var SETTINGS_TITLE_PATTERN = /settings|configura|ajustes|paramètres|réglages|einstellung|impostazioni|настройк|設定|설정/i;
+    var THEATER_TITLE_PATTERN = /theat(er|re)|teatro|cinema|cinéma|kino|театр|кино|シアター|영화관|극장/i;
 
     // Rumble's quality menu lists rows like "auto", "1280x720, 2.1 mbps" or
     // "640x360, 220 kbps" - not "720p" as one might expect, so entries are
     // matched by that WIDTHxHEIGHT, BITRATE UNIT shape (confirmed by
     // inspecting the actual menu) instead of a "###p" pattern.
-    var QUALITY_ITEM_PATTERN = /^(auto|automátic[oa]|\d+\s*[x×]\s*\d+\s*,\s*[\d.,]+\s*[km]bps)$/i;
+    var QUALITY_ITEM_PATTERN = new RegExp("^(" + AUTO_WORDS + "|\\d+\\s*[x×]\\s*\\d+\\s*,\\s*[\\d.,]+\\s*[km]bps)$", "i");
     var QUALITY_RESOLUTION_PATTERN = /^\d+\s*[x×]\s*(\d+)\s*,\s*([\d.,]+)\s*([km]bps)$/i;
 
     function parseSpeedText(text) {
-        if (/^normal$/i.test(text)) return 1;
+        if (!/^\d/.test(text)) return 1;
         return parseFloat(text.replace(",", ".").replace(/[x×]/gi, ""));
     }
 
     function parseQualityCandidate(text) {
-        if (/^(auto|automátic[oa])$/i.test(text)) {
+        if (!/^\d/.test(text)) {
             return { isAuto: true, height: -1, bitrateKbps: 0 };
         }
         var match = text.match(QUALITY_RESOLUTION_PATTERN);
@@ -294,13 +302,27 @@
         return best;
     }
 
+    function titledElements(pattern) {
+        var found = [];
+        playerContainers().forEach(function (container) {
+            container.querySelectorAll("[title], [aria-label]").forEach(function (el) {
+                // Links and long texts are other videos, not player buttons.
+                var name = el.title || el.getAttribute("aria-label");
+                if (name.length <= 40 && !el.closest("a") && pattern.test(name)) found.push(el);
+            });
+        });
+        return found;
+    }
+
+    // In a language not listed above, the button is learned when the viewer
+    // opens the menu: it is the one around the rows.
+    var learnedSettingsButton = null;
+
     function findSettingsButton() {
-        var containers = playerContainers();
-        for (var i = 0; i < containers.length; i++) {
-            var gear = containers[i].querySelector('[title="Playback settings" i], [aria-label="Playback settings" i]');
-            if (gear) return gear;
-        }
-        return null;
+        var row = menuItems(SPEED_ITEM_PATTERN)[0];
+        if (row) learnedSettingsButton = row.el.closest("[title], [aria-label]");
+        if (learnedSettingsButton && learnedSettingsButton.isConnected) return learnedSettingsButton;
+        return titledElements(SETTINGS_TITLE_PATTERN)[0] || null;
     }
 
     // The click handler sits on the icon wrapper inside the gear, and events
@@ -315,16 +337,37 @@
         return menuItems(SPEED_ITEM_PATTERN).length > 0 || menuItems(QUALITY_ITEM_PATTERN).length > 0;
     }
 
-    function speedInUse() {
-        var header = menuItems(/^speed\b/i)[0];
-        return header ? parseSpeedText(header.text.replace(/^speed\s*/i, "")) : NaN;
+    function menuHeader(pattern, itemPattern) {
+        var found = null;
+        playerContainers().forEach(function (container) {
+            container.querySelectorAll("li").forEach(function (el) {
+                var text = normalizeMenuText(el.textContent);
+                var match = text.length <= 40 && !itemPattern.test(text) && pattern.exec(text);
+                if (match) found = found || { el: el, value: match[1] };
+            });
+        });
+        return found;
     }
 
     function qualityIsInUse(item) {
-        var header = menuItems(/^quality\b/i)[0];
+        var header = menuHeader(QUALITY_HEADER_PATTERN, QUALITY_ITEM_PATTERN);
         if (!header) return false;
-        var value = header.text.replace(/^quality\s*/i, "").toLowerCase();
-        return item.isAuto ? /^auto/.test(value) : item.text.toLowerCase().split(/,\s*/).pop() === value;
+        if (item.isAuto) return !/^\d/.test(header.value);
+        return item.text.toLowerCase().split(/,\s*/).pop() === header.value.toLowerCase();
+    }
+
+    // Rumble only updates this text for speeds picked in its own menu. With
+    // the menu open, show the real one, including those it does not offer.
+    function showRealSpeed(video) {
+        var header = menuHeader(SPEED_HEADER_PATTERN, SPEED_ITEM_PATTERN);
+        if (!header || parseSpeedText(header.value) === video.playbackRate) return;
+        var nodes = document.createTreeWalker(header.el, NodeFilter.SHOW_TEXT);
+        while (nodes.nextNode()) {
+            var text = nodes.currentNode.nodeValue;
+            if (text.trim().endsWith(header.value)) {
+                nodes.currentNode.nodeValue = text.replace(header.value, video.playbackRate + "×");
+            }
+        }
     }
 
     var MENU_STEP_MS = 300;
@@ -405,7 +448,7 @@
             if (pending.speed) {
                 pending.speed = false;
                 var row = pickSpeedItem(menuItems(SPEED_ITEM_PATTERN), done.speed);
-                if (row && speedInUse() !== done.speed) simulateClick(row.el);
+                if (row) simulateClick(row.el);
                 return void setTimeout(step, MENU_STEP_MS);
             }
             finish();
@@ -661,9 +704,11 @@
     // As with the gear, the click handler can sit on the icon inside the
     // button, so the icon is tried first and the button itself afterwards.
     function clickTheaterButton(attempt) {
-        var selector = '[title*="theater mode" i], [aria-label*="theater mode" i], [data-js="theater-mode-toggle"]';
+        // Outside the player only exact names count: titles of other videos
+        // on the page may well mention a theater.
+        var exact = document.querySelectorAll('[title="Toggle theater mode" i], [data-js="theater-mode-toggle"]');
         var targets = [];
-        Array.from(document.querySelectorAll(selector)).filter(function (button) {
+        Array.from(new Set(titledElements(THEATER_TITLE_PATTERN).concat(Array.from(exact)))).filter(function (button) {
             return button.getClientRects().length > 0;
         }).forEach(function (button) {
             var icon = button.querySelector("svg");
@@ -724,6 +769,7 @@
         insertDownloadButtons();
         document.querySelectorAll("video").forEach(function (video) {
             if (!video.paused) syncVideo(video);
+            if (!menuSync && playerContainers().some(function (c) { return c.contains(video); })) showRealSpeed(video);
         });
     }
 

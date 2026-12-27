@@ -376,6 +376,44 @@ async def velocidade_que_ja_esta_certa_com_menu_sem_cabecalho(rig):
 
 
 @test
+async def rumble_em_portugues(rig):
+    page = await rig.watch("?pt", speed=2, resolution="720", theaterMode=True, wait=5500)
+    now = await state(page)
+    equal((now["speed"], now["quality"], now["rate"]), ("2×", "1280x720, 2.1 mbps", 2), "menu do Rumble")
+    equal(await page.evaluate("[document.body.classList.contains('theater-mode'), location.hash]"), [True, ""], "teatro, sem clicar em outro vídeo")
+    await page.click("#icon")
+    equal(await page.locator("#panel b").all_inner_texts(), ["2×", "2.1 mbps"], "o que a pessoa vê no menu")
+    await rig.save(speed=1, resolution="auto", theaterMode=True)
+    await page.click("#icon")
+    await page.wait_for_timeout(2500)
+    await page.click("#icon")
+    equal(await page.locator("#panel b").all_inner_texts(), ["1×", "auto"], "de volta ao normal")
+
+
+@test
+async def velocidade_que_o_rumble_nao_tem_aparece_no_menu(rig):
+    page = await rig.watch("?pt", speed=10)
+    await page.click("#icon")
+    await page.wait_for_timeout(700)
+    equal(await page.locator("#panel b").all_inner_texts(), ["10×", "auto"], "menu")
+    await page.locator("li", has_text="1.5×").click()
+    await page.wait_for_timeout(700)
+    equal((await page.locator("#panel b").first.inner_text(), (await state(page))["rate"]), ("1.5×", 1.5), "escolha da pessoa")
+
+
+@test
+async def rumble_em_idioma_desconhecido_aprende_a_engrenagem(rig):
+    page = await rig.watch("?outro", speed=2, resolution="360")
+    equal((await state(page))["quality"], "auto", "antes de a pessoa abrir o menu")
+    await page.click("#icon")
+    await page.wait_for_timeout(700)
+    await page.click("#icon")
+    await page.wait_for_timeout(2500)
+    now = await state(page)
+    equal((now["quality"], now["speed"], now["open"]), ("640x360, 700 kbps", "2×", False), "depois")
+
+
+@test
 async def menu_que_nao_abre_desiste(rig):
     page = await rig.watch("?morto", speed=2, resolution="720", wait=4500)
     opens = await page.evaluate("log.opens")
