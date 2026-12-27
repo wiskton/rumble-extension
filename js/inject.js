@@ -219,6 +219,16 @@
         }).filter(Boolean);
     }
 
+    // Ads play in a <video> of their own inside the player (#pac), with the
+    // real one paused: neither the menu nor theater mode is meant for them.
+    function isPlayerVideo(video) {
+        return !video.closest("#pac") && playerContainers().some(function (c) { return c.contains(video); });
+    }
+
+    function adIsPlaying() {
+        return Array.from(document.querySelectorAll("#pac video")).some(function (ad) { return !ad.paused; });
+    }
+
     function menuItems(pattern) {
         var results = [];
         playerContainers().forEach(function (container) {
@@ -384,7 +394,7 @@
     var menuDone = new WeakMap();
 
     function syncMenu(video) {
-        if (!findSettingsButton() || !playerContainers().some(function (c) { return c.contains(video); })) return;
+        if (!findSettingsButton() || !isPlayerVideo(video)) return;
 
         var done = menuDone.get(video);
         if (!done || done.page !== location.pathname) {
@@ -704,6 +714,19 @@
         return document.body.classList.contains("theater-mode") || !!(moved && moved.querySelector("video"));
     }
 
+    // Rumble's theater icon is a 26x22 rectangle in every language, so it
+    // identifies the button when its name is not one we know.
+    function theaterButtonsByIcon() {
+        var found = [];
+        playerContainers().forEach(function (container) {
+            container.querySelectorAll('svg[viewBox="0 0 26 22"]').forEach(function (icon) {
+                var button = icon.closest("[title], [aria-label]");
+                found.push(button && container.contains(button) ? button : icon.parentElement);
+            });
+        });
+        return found;
+    }
+
     // As with the gear, the click handler can sit on the icon inside the
     // button, so the icon is tried first and the button itself afterwards.
     function clickTheaterButton(attempt) {
@@ -711,8 +734,12 @@
         // on the page may well mention a theater.
         var exact = document.querySelectorAll('[title="Toggle theater mode" i], [data-js="theater-mode-toggle"]');
         var targets = [];
-        Array.from(new Set(titledElements(THEATER_TITLE_PATTERN).concat(Array.from(exact)))).filter(function (button) {
-            return button.getClientRects().length > 0;
+        var buttons = Array.from(new Set(titledElements(THEATER_TITLE_PATTERN).concat(Array.from(exact))));
+        if (!buttons.length) buttons = theaterButtonsByIcon();
+        buttons.filter(function (button) {
+            // Only the button's own display counts: Rumble hides the whole
+            // control bar while the mouse is still, and clicks work anyway.
+            return getComputedStyle(button).display !== "none";
         }).forEach(function (button) {
             var icon = button.querySelector("svg");
             if (icon) targets.push(icon);
@@ -732,7 +759,7 @@
             theater.page = "";
             return false;
         }
-        if (!playerContainers().some(function (c) { return c.contains(video); })) return false;
+        if (!isPlayerVideo(video) || adIsPlaying()) return false;
         if (theater.page !== location.pathname) {
             theater.page = location.pathname;
             theater.tries = 0;
@@ -774,7 +801,7 @@
         insertDownloadButtons();
         document.querySelectorAll("video").forEach(function (video) {
             if (!video.paused) syncVideo(video);
-            if (!menuSync && playerContainers().some(function (c) { return c.contains(video); })) showRealSpeed(video);
+            if (!menuSync && isPlayerVideo(video)) showRealSpeed(video);
         });
     }
 

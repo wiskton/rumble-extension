@@ -274,6 +274,40 @@ async def teatro_em_outras_montagens_do_botao(rig):
 
 
 @test
+async def teatro_com_a_barra_de_controles_escondida(rig):
+    page = await rig.watch("?escondida", theaterMode=True, speed=2, resolution="720", wait=5000)
+    now = await state(page)
+    equal((await page.evaluate("[document.body.classList.contains('theater-mode'), log.theater, document.getElementById('bar').style.display]"),
+           now["speed"], now["quality"]), ([True, 1, "none"], "2×", "1280x720, 2.1 mbps"), "teatro com a barra escondida")
+    await rig.save(theaterMode=False)
+    await page.wait_for_timeout(1000)
+    equal(await page.evaluate(THEATER), False, "teatro ao desligar a opção, com a barra escondida")
+
+
+@test
+async def teatro_com_nome_desconhecido_ou_sem_nome(rig):
+    for query in ("?escondida&outronome", "?semnome"):
+        page = await rig.watch(query, theaterMode=True)
+        equal(await page.evaluate("[document.body.classList.contains('theater-mode'), log.theater]"), [True, 1], f"teatro com {query}")
+        await rig.close(page)
+
+
+@test
+async def teatro_que_o_rumble_desativou(rig):
+    page = await rig.watch("?desativado", theaterMode=True)
+    equal(await page.evaluate("log.theater"), None, "cliques no botão que o Rumble tirou")
+
+
+@test
+async def teatro_espera_o_anuncio_acabar(rig):
+    page = await rig.watch("?anuncio", theaterMode=True, speed=2, wait=7000)
+    equal(await page.evaluate("[log.duringAd, log.opens]"), [None, 0], "cliques durante o anúncio")
+    await page.evaluate("endAd()")
+    await page.wait_for_timeout(3000)
+    equal((await page.evaluate(THEATER), (await state(page))["speed"]), (True, "2×"), "teatro depois do anúncio")
+
+
+@test
 async def teatro_com_botao_que_demora_a_funcionar(rig):
     page = await rig.watch("?deaf", theaterMode=True)
     equal(await page.evaluate(THEATER), True, "teatro")

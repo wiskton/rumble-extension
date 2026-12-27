@@ -12,7 +12,7 @@
 </div>
 <span class="rum-shorts__screen__action"><rum-icon name="shorts__comments"></rum-icon></span>
 <div id="theaterVideoPlayer"></div>
-<div title="Toggle theater mode" id="theater"><div id="theater-icon"><svg width="20" height="20"></svg></div></div>
+<div title="Toggle theater mode" id="theater"><div id="theater-icon"><svg width="26" height="22" viewBox="0 0 26 22"></svg></div></div>
 <button id="manual">1.25x e volume 30%</button>
 <div id="chat"></div>
 <script>
@@ -71,9 +71,28 @@ window.nextVideo = () => { history.pushState({}, '', '/v2-outro.html'); quality 
 window.state = () => ({ rate: video.playbackRate, volume: video.volume, speed, quality, open: panel.children.length > 0, visibility: getComputedStyle(panel).visibility });
 if (params.has('chat')) setInterval(() => document.getElementById('chat').append(document.createElement('p')), 100);
 new MutationObserver(list => { log.domChanges += list.length; }).observe(document.body, { childList: true, subtree: true });
+// No Rumble de verdade os controles ficam numa barra com display: none enquanto o mouse está parado.
+if (params.has('escondida')) {
+  const bar = Object.assign(document.createElement('div'), { id: 'bar' });
+  bar.style.display = 'none';
+  bar.append(panel.parentNode, document.getElementById('theater'));
+  document.getElementById('videoPlayer').append(bar);
+}
+if (params.has('outronome')) document.getElementById('theater').title = 'Bioscoopmodus';
+if (params.has('semnome')) { document.getElementById('theater').removeAttribute('title'); document.getElementById('videoPlayer').append(document.getElementById('theater')); }
+if (params.has('desativado')) document.getElementById('theater').style.display = 'none';
+if (params.has('anuncio')) {
+  // O anúncio toca num vídeo próprio, com o principal parado e o botão de teatro sem efeito.
+  document.getElementById('videoPlayer').insertAdjacentHTML('beforeend', '<div id="pac"><video muted></video></div>');
+  const ad = document.querySelector('#pac video');
+  deaf = true;
+  document.getElementById('theater-icon').addEventListener('click', event => { if (ad.isConnected) { log.duringAd = (log.duringAd || 0) + 1; event.stopImmediatePropagation(); } }, true);
+  ad.muted = true; ad.src = '/ad.webm'; ad.play();
+  window.endAd = () => { ad.parentNode.remove(); deaf = false; load('/a.webm'); };
+}
 if (params.has('semteatro')) document.getElementById('theater').remove();
 if (params.has('porfora')) document.getElementById('theater').replaceChildren('Teatro');
 if (params.has('vazia')) panel.parentNode.replaceChildren();
 if (params.has('semsvg')) document.querySelector('#icon svg').remove();
-if (!params.has('semvideo')) load(params.has('cdn') ? 'https://cdn.example/a.webm' : '/a.webm');
+if (!params.has('semvideo') && !params.has('anuncio')) load(params.has('cdn') ? 'https://cdn.example/a.webm' : '/a.webm');
 </script>
