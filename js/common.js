@@ -2,6 +2,7 @@
 // content script injected into Rumble pages (inject.js).
 
 var RUMBLE_STORAGE_KEY = "rumbleSettings";
+var RUMBLE_LANGUAGE_KEY = "rumbleLanguage";
 var RUMBLE_LEGACY_STORAGE_KEY = "key"; // used by versions <= 0.2.4 (speed only)
 
 var RUMBLE_DEFAULT_SETTINGS = {
@@ -38,10 +39,50 @@ function rumbleNormalizeSettings(settings) {
     };
 }
 
+// --- Language ------------------------------------------------------------
+// chrome.i18n only follows the browser's language, so when another one is
+// chosen in the popup its texts are kept in storage, where the content
+// script can read them too. "auto" means following the browser.
+var RUMBLE_LANGUAGES = [
+    { code: "en", name: "English" },
+    { code: "pt_BR", name: "Português (Brasil)" },
+    { code: "es", name: "Español" },
+    { code: "fr", name: "Français" },
+    { code: "de", name: "Deutsch" },
+    { code: "ru", name: "Русский" },
+    { code: "ja", name: "日本語" },
+    { code: "ko", name: "한국어" }
+];
+var RUMBLE_LANGUAGE_AUTO = { code: "auto", texts: {} };
+var rumbleLanguage = RUMBLE_LANGUAGE_AUTO;
+
+function rumbleText(key) {
+    return rumbleLanguage.texts[key] || chrome.i18n.getMessage(key);
+}
+
+// Only for extension pages: a website cannot read the translation files.
+function rumbleSetLanguage(code) {
+    if (code === "auto") {
+        rumbleLanguage = RUMBLE_LANGUAGE_AUTO;
+        return chrome.storage.local.remove(RUMBLE_LANGUAGE_KEY);
+    }
+    return fetch(chrome.runtime.getURL("_locales/" + code + "/messages.json")).then(function (response) {
+        return response.json();
+    }).then(function (messages) {
+        var texts = {};
+        Object.keys(messages).forEach(function (key) { texts[key] = messages[key].message; });
+        rumbleLanguage = { code: code, texts: texts };
+        var toSave = {};
+        toSave[RUMBLE_LANGUAGE_KEY] = rumbleLanguage;
+        return chrome.storage.local.set(toSave);
+    });
+}
+
 // Wraps chrome.storage.local.get and migrates the legacy single-value
 // "key" entry (just a speed number) to the new settings object.
 function rumbleGetSettings(callback) {
-    chrome.storage.local.get([RUMBLE_STORAGE_KEY, RUMBLE_LEGACY_STORAGE_KEY], function (result) {
+    chrome.storage.local.get([RUMBLE_STORAGE_KEY, RUMBLE_LEGACY_STORAGE_KEY, RUMBLE_LANGUAGE_KEY], function (result) {
+        rumbleLanguage = result[RUMBLE_LANGUAGE_KEY] || RUMBLE_LANGUAGE_AUTO;
         var settings = {};
         for (var prop in RUMBLE_DEFAULT_SETTINGS) {
             settings[prop] = RUMBLE_DEFAULT_SETTINGS[prop];

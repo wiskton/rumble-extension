@@ -20,6 +20,12 @@
   "theaterLabel": {
     "message": "Открывать в режиме театра"
   },
+  "languageLabel": {
+    "message": "Язык"
+  },
+  "languageAuto": {
+    "message": "Автоматически (как в браузере)"
+  },
   "saveButton": {
     "message": "Сохранить"
   },

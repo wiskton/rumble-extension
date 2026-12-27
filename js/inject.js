@@ -14,7 +14,7 @@
     var currentSettings = null;
 
     function formatBadgeText(settings) {
-        var text = chrome.i18n.getMessage("badgePrefix") + ": " + settings.speed + "x";
+        var text = rumbleText("badgePrefix") + ": " + settings.speed + "x";
         var volume = Number(settings.volume);
         if (volume && volume !== 100) {
             text += " · " + volume + "%";
@@ -475,7 +475,7 @@
         button.type = "button";
         button.className = "round-button media-by-actions-button " + DOWNLOAD_BUTTON_CLASS;
 
-        var label = chrome.i18n.getMessage("downloadButton");
+        var label = rumbleText("downloadButton");
         button.title = label;
 
         var svgNS = "http://www.w3.org/2000/svg";
@@ -511,7 +511,7 @@
         action.className = "rum-shorts__screen__action " + DOWNLOAD_BUTTON_CLASS;
         action.setAttribute("role", "button");
         action.tabIndex = 0;
-        action.title = chrome.i18n.getMessage("downloadButton");
+        action.title = rumbleText("downloadButton");
 
         var svgNS = "http://www.w3.org/2000/svg";
         var svg = document.createElementNS(svgNS, "svg");
@@ -591,7 +591,7 @@
         var url = currentVideoDownloadUrl(scope);
         if (!url) {
             debugLog("download: no direct video URL available", document.title);
-            window.alert(chrome.i18n.getMessage("downloadUnavailable"));
+            window.alert(rumbleText("downloadUnavailable"));
             return;
         }
 
@@ -607,7 +607,7 @@
         var failedMessage = "Download failed. Reload the page and try again.";
 
         try {
-            failedMessage = chrome.i18n.getMessage("downloadFailed");
+            failedMessage = rumbleText("downloadFailed");
             chrome.runtime.sendMessage({ type: "rumbleDownloadVideo", url: url, filename: filename }, function (response) {
                 finish(!chrome.runtime.lastError && response.ok);
             });
@@ -651,21 +651,35 @@
     // theater mode is not put back in it until the next video.
     var theater = { page: "", tries: 0, clickedAt: -Infinity, done: false, enteredByUs: false };
 
+    // Several signs, because missing it would make the retries below close
+    // what the first click opened.
     function theaterIsActive() {
-        return document.body.classList.contains("theater-mode");
+        var moved = document.getElementById("theaterVideoPlayer");
+        return document.body.classList.contains("theater-mode") || !!(moved && moved.querySelector("video"));
     }
 
-    function clickTheaterButton() {
-        var button = document.querySelector('[data-js="theater-mode-toggle"], [title="Toggle theater mode" i]');
-        if (button) simulateClick(button);
-        return !!button;
+    // As with the gear, the click handler can sit on the icon inside the
+    // button, so the icon is tried first and the button itself afterwards.
+    function clickTheaterButton(attempt) {
+        var selector = '[title*="theater mode" i], [aria-label*="theater mode" i], [data-js="theater-mode-toggle"]';
+        var targets = [];
+        Array.from(document.querySelectorAll(selector)).filter(function (button) {
+            return button.getClientRects().length > 0;
+        }).forEach(function (button) {
+            var icon = button.querySelector("svg");
+            if (icon) targets.push(icon);
+            targets.push(button);
+        });
+        if (!targets.length) return false;
+        simulateClick(targets[attempt % targets.length]);
+        return true;
     }
 
     // Returns true while the player may still be about to move.
     function syncTheater(video) {
         if (!currentSettings.theaterMode) {
             // Switched off in the popup: undo it only if it was our doing.
-            if (theater.enteredByUs && theaterIsActive()) clickTheaterButton();
+            if (theater.enteredByUs && theaterIsActive()) clickTheaterButton(0);
             theater.enteredByUs = false;
             theater.page = "";
             return false;
@@ -682,13 +696,13 @@
             return false;
         }
         // The viewer acted after our click: they may have just left it.
-        if (theater.tries > 3 || (theater.tries > 0 && lastInputAt > theater.clickedAt)) {
+        if (theater.tries > 5 || (theater.tries > 0 && lastInputAt > theater.clickedAt)) {
             theater.done = true;
             return false;
         }
         // Checked again shortly after, since the button can be on the page
         // before it works.
-        if (performance.now() - theater.clickedAt > 700 && clickTheaterButton()) {
+        if (performance.now() - theater.clickedAt > 700 && clickTheaterButton(theater.tries)) {
             theater.tries++;
             theater.clickedAt = performance.now();
             theater.enteredByUs = true;
@@ -779,7 +793,12 @@
     }
 
     function loadSettings() {
+        var previousLanguage = rumbleLanguage.code;
         rumbleGetSettings(function (settings) {
+            if (rumbleLanguage.code !== previousLanguage) {
+                // Put back in the new language right below.
+                document.querySelectorAll("." + DOWNLOAD_BUTTON_CLASS).forEach(function (button) { button.remove(); });
+            }
             var first = currentSettings === null;
             currentSettings = settings;
             if (first) start();
@@ -790,7 +809,7 @@
     }
 
     chrome.storage.onChanged.addListener(function (changes, area) {
-        if (area === "local" && changes[RUMBLE_STORAGE_KEY]) loadSettings();
+        if (area === "local" && (changes[RUMBLE_STORAGE_KEY] || changes[RUMBLE_LANGUAGE_KEY])) loadSettings();
     });
     loadSettings();
 })();

@@ -20,6 +20,12 @@
   "theaterLabel": {
     "message": "Open in theater mode"
   },
+  "languageLabel": {
+    "message": "Language"
+  },
+  "languageAuto": {
+    "message": "Automatic (browser language)"
+  },
   "saveButton": {
     "message": "Save"
   },

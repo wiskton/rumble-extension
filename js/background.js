@@ -36,6 +36,11 @@
         rumbleGetSettings(updateSpeedBadge);
     });
 
+    // An update may bring better or new texts for the chosen language.
+    chrome.runtime.onInstalled.addListener(function () {
+        rumbleGetSettings(function () { rumbleSetLanguage(rumbleLanguage.code); });
+    });
+
     chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
         if (!message || message.type !== "rumbleDownloadVideo") return;
 

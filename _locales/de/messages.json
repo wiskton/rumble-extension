@@ -20,6 +20,12 @@
   "theaterLabel": {
     "message": "Im Kinomodus öffnen"
   },
+  "languageLabel": {
+    "message": "Sprache"
+  },
+  "languageAuto": {
+    "message": "Automatisch (wie im Browser)"
+  },
   "saveButton": {
     "message": "Speichern"
   },

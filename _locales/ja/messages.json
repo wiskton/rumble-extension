@@ -20,6 +20,12 @@
   "theaterLabel": {
     "message": "シアターモードで開く"
   },
+  "languageLabel": {
+    "message": "言語"
+  },
+  "languageAuto": {
+    "message": "自動（ブラウザの言語）"
+  },
   "saveButton": {
     "message": "保存"
   },

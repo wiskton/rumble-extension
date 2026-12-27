@@ -12,12 +12,19 @@
 <body>
     <header class="app-header">
         <img src="icons/rumble-64.png" alt="" class="app-icon">
-        <h1 id="app-title" class="app-title"></h1>
+        <h1 id="app-title" data-text="extName" class="app-title"></h1>
+        <div class="language">
+            <button type="button" id="language" class="language-button" aria-haspopup="menu" aria-expanded="false">
+                <img alt="">
+                <svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5l5 5 5-5"></path></svg>
+            </button>
+            <div id="language-menu" class="language-menu" role="menu" aria-labelledby="language" hidden></div>
+        </div>
     </header>
 
     <main class="app-body">
         <label class="field-row feature">
-            <span id="label-playback-feature"></span>
+            <span id="label-playback-feature" data-text="playbackFeatureLabel"></span>
             <span class="toggle">
                 <input type="checkbox" id="rumble_playback_enabled">
                 <span class="toggle-track"></span>
@@ -26,7 +33,7 @@
 
         <section class="field playback-control">
             <div class="field-header">
-                <label id="label-speed" for="rumble_speed"></label>
+                <label id="label-speed" data-text="speedLabel" for="rumble_speed"></label>
                 <div class="value-box">
                     <input type="number" id="rumble_speed_value" min="0.25" max="10" step="0.25">
                     <span class="value-unit">x</span>
@@ -38,7 +45,7 @@
 
         <section class="field playback-control">
             <div class="field-header">
-                <label id="label-volume" for="rumble_volume"></label>
+                <label id="label-volume" data-text="volumeLabel" for="rumble_volume"></label>
                 <div class="value-box">
                     <input type="number" id="rumble_volume_value" min="0" max="300" step="5">
                     <span class="value-unit">%</span>
@@ -48,23 +55,23 @@
         </section>
 
         <section class="field field-row">
-            <label id="label-resolution" for="rumble_resolution"></label>
+            <label id="label-resolution" data-text="resolutionLabel" for="rumble_resolution"></label>
             <select id="rumble_resolution"></select>
         </section>
 
         <label class="field-row setting">
-            <span id="label-theater"></span>
+            <span id="label-theater" data-text="theaterLabel"></span>
             <span class="toggle">
                 <input type="checkbox" id="rumble_theater">
                 <span class="toggle-track"></span>
             </span>
         </label>
 
-        <button id="btsend" type="button" class="save-button" aria-live="polite"></button>
+        <button id="btsend" data-text="saveButton" type="button" class="save-button" aria-live="polite"></button>
     </main>
 
     <footer class="app-footer">
-        <p id="footer-support-label" class="footer-label"></p>
+        <p id="footer-support-label" data-text="footerSupportLabel" class="footer-label"></p>
         <button type="button" id="btc-copy" class="btc-copy">
             <code id="btc-address">bc1qmzde7n8xm45c03wjsf4nwjsx4p67ynugem9dr4</code>
             <svg class="btc-copy-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -74,12 +81,12 @@
         </button>
 
         <div class="footer-row">
-            <span id="footer-follow-label" class="footer-label"></span>
+            <span id="footer-follow-label" data-text="footerFollowLabel" class="footer-label"></span>
             <a href="https://x.com/wiskton" target="_blank" rel="noopener noreferrer">X</a>
             <a href="https://twitch.tv/wiskton" target="_blank" rel="noopener noreferrer">Twitch</a>
             <a href="https://kick.com/wiskton" target="_blank" rel="noopener noreferrer">Kick</a>
         </div>
-        <p class="footer-credit"><span id="footer-credit-label"></span> <strong>wiskton</strong></p>
+        <p class="footer-credit"><span id="footer-credit-label" data-text="footerCredit"></span> <strong>wiskton</strong></p>
     </footer>
 </body>
 

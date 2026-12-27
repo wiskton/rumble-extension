@@ -20,6 +20,12 @@
   "theaterLabel": {
     "message": "영화관 모드로 열기"
   },
+  "languageLabel": {
+    "message": "언어"
+  },
+  "languageAuto": {
+    "message": "자동 (브라우저 언어)"
+  },
   "saveButton": {
     "message": "저장"
   },

@@ -11,7 +11,7 @@ Browser extension to control **playback speed** and **video resolution**, and **
 - Works across Rumble's single-page navigation: settings keep applying as you move from video to video without reloading the page.
 - Small speed indicator shown under the player.
 - Current speed shown as a badge on the extension's toolbar icon, kept in sync as soon as you save a new value in the popup.
-- Interface localized in: English, Português (Brasil), Español, 日本語, 한국어, Русский, Français and Deutsch — automatically matches your browser's language, with English as fallback.
+- Interface localized in: English, Português (Brasil), Español, 日本語, 한국어, Русский, Français and Deutsch — matches your browser's language (English as fallback), or pick another one with the flag button in the popup.
 
 ## Browser support
 
@@ -55,7 +55,7 @@ Translations live under `_locales/<locale>/messages.json` (one folder per langua
 
 ## Building release packages
 
-Run `chrome-edge.bat` or `firefox.bat` (Windows) — they call `build.ps1`, which packages the extension with the right manifest for each target and outputs a versioned zip under `dist/` (e.g. `dist/rumble-extension-chrome-1.2.1.zip`), ready to upload to the Chrome Web Store, Edge Add-ons, or Firefox Add-ons (AMO). No extra tools required (uses .NET's built-in zip APIs, with forward-slash paths so the archive extracts correctly on the stores' backends).
+Run `chrome-edge.bat` or `firefox.bat` (Windows) — they call `build.ps1`, which packages the extension with the right manifest for each target and outputs a versioned zip under `dist/` (e.g. `dist/rumble-extension-chrome-1.2.2.zip`), ready to upload to the Chrome Web Store, Edge Add-ons, or Firefox Add-ons (AMO). No extra tools required (uses .NET's built-in zip APIs, with forward-slash paths so the archive extracts correctly on the stores' backends).
 
 ---
 

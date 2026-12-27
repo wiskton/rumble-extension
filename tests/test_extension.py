@@ -244,7 +244,7 @@ async def teatro_abre_e_respeita_quem_sai(rig):
     page = await rig.watch(theaterMode=True, speed=2, resolution="360", wait=4500)
     now = await state(page)
     equal((await page.evaluate(THEATER), now["rate"], now["speed"], now["quality"]), (True, 2, "2×", "640x360, 700 kbps"), "teatro com o resto")
-    await page.click("#theater")
+    await page.click("#theater svg")
     await page.evaluate("setInterval(() => document.body.append(document.createElement('i')), 300)")
     await page.wait_for_timeout(2500)
     equal(await page.evaluate(THEATER), False, "teatro depois que a pessoa sai")
@@ -257,6 +257,14 @@ async def teatro_abre_e_respeita_quem_sai(rig):
 
 
 @test
+async def teatro_em_outras_montagens_do_botao(rig):
+    for query in ("?porfora", "?semclasse"):
+        page = await rig.watch(query, theaterMode=True, speed=2, wait=5000)
+        equal(await page.evaluate("[!!document.querySelector('#theaterVideoPlayer video'), log.theater]"), [True, 1], f"teatro e cliques com {query}")
+        await rig.close(page)
+
+
+@test
 async def teatro_com_botao_que_demora_a_funcionar(rig):
     page = await rig.watch("?deaf", theaterMode=True)
     equal(await page.evaluate(THEATER), True, "teatro")
@@ -265,7 +273,7 @@ async def teatro_com_botao_que_demora_a_funcionar(rig):
 @test
 async def teatro_e_tela_cheia_da_pessoa_ficam_com_a_opcao_desligada(rig):
     page = await rig.watch()
-    await page.click("#theater")
+    await page.click("#theater svg")
     await page.evaluate("setInterval(() => document.body.append(document.createElement('i')), 300)")
     await page.wait_for_timeout(1500)
     equal(await page.evaluate(THEATER), True, "teatro escolhido pela pessoa")
@@ -477,8 +485,8 @@ aumento_espera_o_primeiro_clique.blocked = True  # navegador com o bloqueio norm
 
 @test
 async def teatro_com_botao_quebrado_ou_ausente(rig):
-    page = await rig.watch("?deaf&quebrado", theaterMode=True, wait=5500)
-    equal(await page.evaluate("log.theater"), 4, "tentativas")
+    page = await rig.watch("?deaf&quebrado", theaterMode=True, wait=7500)
+    equal(await page.evaluate("log.theater"), 3, "tentativas que chegam ao ícone (as outras 3 vão no botão)")
     await rig.close(page)
     page = await rig.watch("?semteatro", theaterMode=True, speed=2)
     equal((await state(page))["speed"], "2×", "velocidade")
@@ -589,6 +597,53 @@ async def todos_os_idiomas_completos_e_cabendo_na_janela(rig):
 
 
 @test
+async def trocar_o_idioma_na_janela(rig):
+    popup = rig.popup
+    page = await rig.watch(speed=2)
+    download = page.locator(".js-media-subscribe + .rumble-ext-download-btn")
+    original = await download.inner_text()
+    await popup.fill("#rumble_speed_value", "1.75")  # ainda não salvo: trocar o idioma não pode perder
+    await popup.click("#language")
+    equal(await popup.locator("#language-menu button").count(), 9, "opções")
+    await popup.get_by_text("한국어").click()
+    await popup.wait_for_timeout(700)
+    equal((await popup.inner_text("#btsend"), await popup.evaluate("document.documentElement.lang")), ("저장", "ko"), "janela")
+    equal((await popup.input_value("#rumble_speed_value"), await download.inner_text()), ("1.75", "다운로드"), "valor digitado e botão no Rumble")
+    equal(await page.locator(".rumbles-count").inner_text(), "속도: 2x", "indicador no Rumble")
+    await rig.collect(popup)
+    await popup.reload()
+    await popup.wait_for_timeout(400)
+    equal(await popup.inner_text("#btsend"), "저장", "janela reaberta")
+
+    await popup.click("#language")
+    for key in ("ArrowDown", "ArrowUp", "ArrowUp", "Tab", "Escape"):
+        await popup.keyboard.press(key)
+    equal(await popup.locator("#language-menu").is_visible(), False, "menu fechado com Esc")
+    await popup.click("#language")
+    await popup.click("#app-title")
+    equal(await popup.locator("#language-menu").is_visible(), False, "menu fechado ao clicar fora")
+
+    await popup.click("#language")
+    await popup.locator("#language-menu button").first.click()
+    await popup.wait_for_timeout(700)
+    equal(await download.inner_text(), original, "de volta ao automático")
+    equal(await popup.evaluate("Promise.all([...document.images].map(i => i.decode().then(() => i.naturalWidth > 0)))"),
+          [True] * await popup.evaluate("document.images.length"), "bandeiras carregadas")
+
+
+@test
+async def atualizacao_renova_os_textos_do_idioma(rig):
+    popup = rig.popup
+    await popup.evaluate("""() => { chrome.runtime.onInstalled.addListener = f => { window.atualizou = f }; window.importScripts = () => {};
+        return chrome.storage.local.set({ rumbleLanguage: { code: 'de', texts: { saveButton: 'velho' } } }); }""")
+    await popup.add_script_tag(url=f"chrome-extension://{rig.id}/js/background.js")
+    await popup.evaluate("atualizou()")
+    await popup.wait_for_timeout(600)
+    await rig.collect(popup)
+    equal(await popup.evaluate("chrome.storage.local.get().then(s => s.rumbleLanguage.texts.saveButton)"), "Speichern", "texto")
+
+
+@test
 async def configuracao_de_versoes_antigas(rig):
     read = "new Promise(done => rumbleGetSettings(done))"
     for stored, expected in (({"key": "1.75"}, {"speed": 1.75}), ({"key": "x"}, {}), (
@@ -602,7 +657,7 @@ async def icone_da_barra_e_pedidos_de_download(rig):
     """O background.js roda também dentro da janela, porque a cobertura do original não é visível daqui."""
     popup = rig.popup
     # No Firefox o ícone da barra se chama browserAction.
-    await popup.evaluate("""() => { window.importScripts = () => {}; const icon = chrome.action;
+    await popup.evaluate("""() => { chrome.runtime.onInstalled.addListener = f => { window.atualizou = f }; window.importScripts = () => {}; const icon = chrome.action;
         Object.defineProperty(chrome, 'action', { value: undefined, configurable: true }); chrome.browserAction = icon; }""")
     await popup.add_script_tag(url=f"chrome-extension://{rig.id}/js/background.js")
     await rig.collect(popup)  # já: o navegador descarta logo o que só roda uma vez

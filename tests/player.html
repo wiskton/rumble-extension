@@ -11,7 +11,7 @@
 </div>
 <span class="rum-shorts__screen__action"><rum-icon name="shorts__comments"></rum-icon></span>
 <div id="theaterVideoPlayer"></div>
-<button title="Toggle theater mode" id="theater">Teatro</button>
+<div title="Toggle theater mode" id="theater"><div id="theater-icon"><svg width="20" height="20"></svg></div></div>
 <button id="manual">1.25x e volume 30%</button>
 <div id="chat"></div>
 <script>
@@ -41,10 +41,11 @@ function close() { panel.replaceChildren(); panel.style.display = 'none'; }
 document.getElementById('icon').onclick = () => panel.children.length ? close() : open();
 document.getElementById('manual').onclick = () => { video.volume = 0.3; video.playbackRate = 1.25; };
 let deaf = params.has('deaf');
-document.getElementById('theater').onclick = () => {
+document.getElementById(params.has('porfora') ? 'theater' : 'theater-icon').onclick = () => {
   log.theater = (log.theater || 0) + 1;
   if (deaf) return void (deaf = params.has('quebrado'));
-  const on = document.body.classList.toggle('theater-mode');
+  const on = document.getElementById('videoPlayer').children.length > 0;
+  if (!params.has('semclasse')) document.body.classList.toggle('theater-mode', on);
   document.getElementById(on ? 'theaterVideoPlayer' : 'videoPlayer').append(...document.getElementById(on ? 'videoPlayer' : 'theaterVideoPlayer').children);
   video.play();
 };
@@ -56,6 +57,7 @@ window.state = () => ({ rate: video.playbackRate, volume: video.volume, speed, q
 if (params.has('chat')) setInterval(() => document.getElementById('chat').append(document.createElement('p')), 100);
 new MutationObserver(list => { log.domChanges += list.length; }).observe(document.body, { childList: true, subtree: true });
 if (params.has('semteatro')) document.getElementById('theater').remove();
+if (params.has('porfora')) document.getElementById('theater').replaceChildren('Teatro');
 if (params.has('semsvg')) document.querySelector('#icon svg').remove();
 if (!params.has('semvideo')) load(params.has('cdn') ? 'https://cdn.example/a.webm' : '/a.webm');
 </script>
