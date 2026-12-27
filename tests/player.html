@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<title>Vídeo de teste - Rumble</title>
+<!-- Imita o player do Rumble (observado em 10/2026): as linhas do menu só existem com ele aberto, o clique
+     vale na div de dentro da engrenagem e o valor atual fica no cabeçalho de cada seção. -->
+<body>
+<button class="js-media-subscribe">Follow</button>
+<div class="video-footer-buttons"></div>
+<div id="videoPlayer">
+  <video width="320" muted></video>
+  <div title="Playback settings"><div id="icon"><svg width="20" height="20"></svg></div><div id="panel" style="position: absolute; display: none;"></div></div>
+</div>
+<span class="rum-shorts__screen__action"><rum-icon name="shorts__comments"></rum-icon></span>
+<button id="manual">1.25x e volume 30%</button>
+<div id="chat"></div>
+<script>
+const params = new URLSearchParams(location.search);
+const video = document.querySelector('video'), panel = document.getElementById('panel');
+const log = window.log = { opens: 0, visibleOpens: 0, rows: [], domChanges: 0 };
+let speed = 'Normal', quality = 'auto';
+const speeds = ['0.5×', 'Normal', '1.5×', '2×'];
+const qualities = ['auto', '1920x1080, 6.1 mbps', '1280x720, 2.1 mbps', '640x360, 700 kbps', '640x360, 220 kbps'];
+const qualityHeader = () => quality === 'auto' ? 'auto' : quality.split(', ')[1];
+function row(text, onclick) {
+  const li = document.createElement('li');
+  li.innerHTML = '<span><svg width="8" height="8"></svg></span>';
+  li.append(text);
+  if (onclick) li.onclick = () => { log.rows.push(text); onclick(); if (params.has('closes')) close(); else render(); };
+  panel.append(li);
+}
+function render() {
+  panel.replaceChildren();
+  row('Speed ' + speed);
+  speeds.forEach(t => row(t, () => { speed = t; video.playbackRate = t === 'Normal' ? 1 : parseFloat(t); }));
+  row('Quality ' + qualityHeader());
+  if (video.readyState > 0) qualities.forEach(t => row(t, () => { quality = t; load(video.src.split('#')[0].split('?')[0] + '?q=' + qualities.indexOf(t)); }));
+}
+function open() { render(); panel.style.display = 'block'; log.opens++; if (getComputedStyle(panel).visibility === 'visible') log.visibleOpens++; }
+function close() { panel.replaceChildren(); panel.style.display = 'none'; }
+document.getElementById('icon').onclick = () => panel.children.length ? close() : open();
+document.getElementById('manual').onclick = () => { video.volume = 0.3; video.playbackRate = 1.25; };
+if (params.has('volume')) video.volume = 0.4;
+function load(src) { video.src = src; video.play(); }
+if (params.has('cors')) video.crossOrigin = 'anonymous';
+window.nextVideo = () => { history.pushState({}, '', '/v2-outro.html'); quality = 'auto'; speed = 'Normal'; load('/b.webm'); };
+window.state = () => ({ rate: video.playbackRate, volume: video.volume, speed, quality, open: panel.children.length > 0, visibility: getComputedStyle(panel).visibility });
+if (params.has('chat')) setInterval(() => document.getElementById('chat').append(document.createElement('p')), 100);
+new MutationObserver(list => { log.domChanges += list.length; }).observe(document.body, { childList: true, subtree: true });
+load(params.has('cdn') ? 'https://cdn.example/a.webm' : '/a.webm');
+</script>

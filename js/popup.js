@@ -3,13 +3,13 @@
 document.addEventListener("DOMContentLoaded", function () {
     var extName = chrome.i18n.getMessage("extName");
     document.title = extName;
+    document.documentElement.lang = chrome.i18n.getUILanguage();
     document.getElementById("app-title").textContent = extName;
     document.getElementById("label-playback-feature").textContent = chrome.i18n.getMessage("playbackFeatureLabel");
     document.getElementById("label-speed").textContent = chrome.i18n.getMessage("speedLabel");
     document.getElementById("label-volume").textContent = chrome.i18n.getMessage("volumeLabel");
     document.getElementById("label-resolution").textContent = chrome.i18n.getMessage("resolutionLabel");
     document.getElementById("btsend").textContent = chrome.i18n.getMessage("saveButton");
-    document.getElementById("footer-heart").textContent = chrome.i18n.getMessage("footerHeart");
     document.getElementById("footer-support-label").textContent = chrome.i18n.getMessage("footerSupportLabel");
     document.getElementById("footer-follow-label").textContent = chrome.i18n.getMessage("footerFollowLabel");
     document.getElementById("footer-credit-label").textContent = chrome.i18n.getMessage("footerCredit");
@@ -20,10 +20,18 @@ document.addEventListener("DOMContentLoaded", function () {
     var volumeSlider = document.getElementById("rumble_volume");
     var volumeValueInput = document.getElementById("rumble_volume_value");
     var resolutionSelect = document.getElementById("rumble_resolution");
-    var savedMessage = document.getElementById("saved-message");
-    var savedMessageTimeoutId = null;
-
-    playbackEnabledToggle.setAttribute("aria-label", chrome.i18n.getMessage("playbackFeatureLabel"));
+    var saveButton = document.getElementById("btsend");
+    var presetButtons = [1, 1.25, 1.5, 1.75, 2].map(function (speed) {
+        var button = document.createElement("button");
+        button.type = "button";
+        button.textContent = speed + "x";
+        button.addEventListener("click", function () {
+            setPairValue(speedSlider, speedValueInput, speed, 1, RUMBLE_SPEED_MIN, RUMBLE_SPEED_MAX);
+            updatePresets();
+        });
+        document.getElementById("speed-presets").appendChild(button);
+        return { speed: speed, button: button };
+    });
 
     function resolutionOptionLabel(value) {
         switch (value) {
@@ -32,6 +40,12 @@ document.addEventListener("DOMContentLoaded", function () {
             case "lowest": return chrome.i18n.getMessage("resolutionLowest");
             default: return value + "p";
         }
+    }
+
+    function updatePresets() {
+        presetButtons.forEach(function (preset) {
+            preset.button.setAttribute("aria-pressed", String(parseFloat(speedValueInput.value) === preset.speed));
+        });
     }
 
     // Keeps a range input and its numeric readout in sync in both
@@ -50,17 +64,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     function setPairValue(slider, numberInput, value, fallback, min, max) {
-        var num = Number(value);
-        if (isNaN(num)) num = fallback;
-        num = Math.min(max, Math.max(min, num));
-        slider.value = num;
-        numberInput.value = num;
-    }
-
-    function parsePairValue(numberInput, fallback, min, max) {
-        var num = parseFloat(numberInput.value);
-        if (isNaN(num)) num = fallback;
-        return Math.min(max, Math.max(min, num));
+        slider.value = numberInput.value = rumbleClamp(value, fallback, min, max);
     }
 
     function updatePlaybackDisabledState() {
@@ -68,19 +72,22 @@ document.addEventListener("DOMContentLoaded", function () {
         [speedSlider, speedValueInput, volumeSlider, volumeValueInput].forEach(function (el) {
             el.disabled = !enabled;
         });
+        presetButtons.forEach(function (preset) { preset.button.disabled = !enabled; });
         document.querySelectorAll(".playback-control").forEach(function (el) {
             el.classList.toggle("is-disabled", !enabled);
         });
     }
 
     playbackEnabledToggle.addEventListener("change", updatePlaybackDisabledState);
-    bindSliderPair(speedSlider, speedValueInput, 0, 10);
-    bindSliderPair(volumeSlider, volumeValueInput, 0, 300);
+    bindSliderPair(speedSlider, speedValueInput, RUMBLE_SPEED_MIN, RUMBLE_SPEED_MAX);
+    bindSliderPair(volumeSlider, volumeValueInput, 0, RUMBLE_VOLUME_MAX);
+    [speedSlider, speedValueInput].forEach(function (el) { el.addEventListener("input", updatePresets); });
 
     rumbleGetSettings(function (settings) {
         playbackEnabledToggle.checked = settings.playbackEnabled !== false;
-        setPairValue(speedSlider, speedValueInput, settings.speed, 1, 0, 10);
-        setPairValue(volumeSlider, volumeValueInput, settings.volume, 100, 0, 300);
+        setPairValue(speedSlider, speedValueInput, settings.speed, 1, RUMBLE_SPEED_MIN, RUMBLE_SPEED_MAX);
+        setPairValue(volumeSlider, volumeValueInput, settings.volume, 100, 0, RUMBLE_VOLUME_MAX);
+        updatePresets();
         updatePlaybackDisabledState();
 
         RUMBLE_RESOLUTION_OPTIONS.forEach(function (value) {
@@ -92,43 +99,38 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     });
 
-    document.getElementById("btsend").addEventListener("click", function () {
+    saveButton.addEventListener("click", function () {
         var settings = {
-            speed: parsePairValue(speedValueInput, 1, 0, 10),
-            volume: parsePairValue(volumeValueInput, 100, 0, 300),
+            speed: rumbleClamp(speedValueInput.value, 1, RUMBLE_SPEED_MIN, RUMBLE_SPEED_MAX),
+            volume: rumbleClamp(volumeValueInput.value, 100, 0, RUMBLE_VOLUME_MAX),
             playbackEnabled: playbackEnabledToggle.checked,
             resolution: resolutionSelect.value
         };
+        // Show what is actually saved when something out of range was typed.
+        setPairValue(speedSlider, speedValueInput, settings.speed, 1, RUMBLE_SPEED_MIN, RUMBLE_SPEED_MAX);
+        setPairValue(volumeSlider, volumeValueInput, settings.volume, 100, 0, RUMBLE_VOLUME_MAX);
+        updatePresets();
 
         rumbleSaveSettings(settings, function () {
-            savedMessage.textContent = chrome.i18n.getMessage("savedMessage");
-            savedMessage.classList.add("visible");
-
-            clearTimeout(savedMessageTimeoutId);
-            savedMessageTimeoutId = setTimeout(function () {
-                savedMessage.classList.remove("visible");
-            }, 1800);
+            showBriefly(saveButton, chrome.i18n.getMessage("savedMessage"), chrome.i18n.getMessage("saveButton"));
         });
     });
 
-    var btcCopyButton = document.getElementById("btc-copy");
-    var btcCopiedMessage = document.getElementById("btc-copied");
-    var btcCopiedTimeoutId = null;
-
-    if (btcCopyButton) {
-        btcCopyButton.title = chrome.i18n.getMessage("btcCopyTitle");
-        btcCopyButton.addEventListener("click", function () {
-            var address = document.getElementById("btc-address").textContent.trim();
-
-            navigator.clipboard.writeText(address).then(function () {
-                btcCopiedMessage.textContent = chrome.i18n.getMessage("btcCopied");
-                btcCopiedMessage.classList.add("visible");
-
-                clearTimeout(btcCopiedTimeoutId);
-                btcCopiedTimeoutId = setTimeout(function () {
-                    btcCopiedMessage.classList.remove("visible");
-                }, 1800);
-            });
-        });
+    // Confirms on the very control that was clicked, then puts its text back.
+    var restoreTimers = new Map();
+    function showBriefly(el, message, original) {
+        el.textContent = message;
+        clearTimeout(restoreTimers.get(el));
+        restoreTimers.set(el, setTimeout(function () { el.textContent = original; }, 1800));
     }
+
+    var btcCopyButton = document.getElementById("btc-copy");
+    var btcAddress = document.getElementById("btc-address");
+    var address = btcAddress.textContent.trim();
+    btcCopyButton.title = chrome.i18n.getMessage("btcCopyTitle");
+    btcCopyButton.addEventListener("click", function () {
+        navigator.clipboard.writeText(address).then(function () {
+            showBriefly(btcAddress, chrome.i18n.getMessage("btcCopied"), address);
+        });
+    });
 });

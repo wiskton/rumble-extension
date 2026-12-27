@@ -4,7 +4,7 @@ Browser extension to control **playback speed** and **video resolution**, and **
 
 ## Features
 
-- Set a custom playback speed (0x to 10x, in 0.25 steps) and a volume gain (0% to 300%, boosting past 100% via a Web Audio gain node since a plain `<video>` can't go louder than its original volume) via sliders, automatically applied to every Rumble video you watch — with a single toggle to turn both off at once.
+- Set a custom playback speed (0.25x to 10x, in 0.25 steps) and a volume gain (0% to 300%, boosting past 100% via a Web Audio gain node since a plain `<video>` can't go louder than its original volume) via sliders, automatically applied to every Rumble video you watch — with a single toggle to turn both off at once. Speed or volume changed in the player itself is kept until the next video.
 - Force a preferred video resolution (Auto, Highest available, Lowest available, or a specific target like 1080p/720p/480p/360p/240p) — useful on slow connections or to save data.
 - Download button to save the video file directly — next to the channel's Follow button on a regular watch page, and next to the Comments action on the Shorts feed. Only shown for regular videos (VOD): live streams and live replays have no downloadable file behind them (they're served as a MediaSource/HLS stream), so the button stays hidden for those.
 - Works across Rumble's single-page navigation: settings keep applying as you move from video to video without reloading the page.
@@ -26,7 +26,7 @@ Browser extension to control **playback speed** and **video resolution**, and **
 
 ## Notes on resolution control
 
-Rumble does not provide a public API to change video resolution, so the extension clicks the matching row in Rumble's own player quality menu on your behalf (matched by text, not by CSS class, since Rumble's menu markup has no classes at all). If Rumble changes how that menu is rendered, this feature may need updating; playback speed is unaffected either way since it's applied directly to the `<video>` element.
+Rumble does not provide a public API to change video resolution, so the extension clicks the matching row in Rumble's own player quality menu on your behalf (matched by text, not by CSS class, since Rumble's menu markup has no classes at all). The rows only exist while that menu is open, so it is opened with its panel hidden, used and closed again — an approach first proposed by [@john-okeefe](https://github.com/john-okeefe). A quality you pick by hand in the player is kept. If Rumble changes how that menu is rendered, this feature may need updating; playback speed is unaffected either way since it's applied directly to the `<video>` element.
 
 ## Notes on the download button
 
@@ -48,9 +48,13 @@ No host permissions are requested beyond the `rumble.com` content script match �
 
 Translations live under `_locales/<locale>/messages.json` (one folder per language, using [Chrome's locale codes](https://developer.chrome.com/docs/extensions/reference/i18n/#locales)). Pull requests adding or improving a language are welcome.
 
+## Tests
+
+`python tests/test_extension.py` loads the extension in a clean Chrome against `tests/player.html`, a page that imitates Rumble's player. Needs `pip install playwright`, Google Chrome and ffmpeg. Nothing leaves your machine.
+
 ## Building release packages
 
-Run `chrome-edge.bat` or `firefox.bat` (Windows) — they call `build.ps1`, which packages the extension with the right manifest for each target and outputs a versioned zip under `dist/` (e.g. `dist/rumble-extension-chrome-1.1.1.zip`), ready to upload to the Chrome Web Store, Edge Add-ons, or Firefox Add-ons (AMO). No extra tools required (uses .NET's built-in zip APIs, with forward-slash paths so the archive extracts correctly on the stores' backends).
+Run `chrome-edge.bat` or `firefox.bat` (Windows) — they call `build.ps1`, which packages the extension with the right manifest for each target and outputs a versioned zip under `dist/` (e.g. `dist/rumble-extension-chrome-1.2.0.zip`), ready to upload to the Chrome Web Store, Edge Add-ons, or Firefox Add-ons (AMO). No extra tools required (uses .NET's built-in zip APIs, with forward-slash paths so the archive extracts correctly on the stores' backends).
 
 ---
 

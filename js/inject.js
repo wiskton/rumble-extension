@@ -10,7 +10,8 @@
 (function () {
     "use strict";
 
-    var currentSettings = RUMBLE_DEFAULT_SETTINGS;
+    // null until the saved settings have been read: nothing is touched before.
+    var currentSettings = null;
 
     function formatBadgeText(settings) {
         var text = chrome.i18n.getMessage("badgePrefix") + ": " + settings.speed + "x";
@@ -23,7 +24,7 @@
 
     function insertOrUpdateBadge() {
         var container = document.querySelector(".video-footer-buttons");
-        if (!container) return;
+        if (!container || !currentSettings) return;
 
         var badge = container.querySelector(".rumbles-count");
         if (!currentSettings.playbackEnabled) {
@@ -35,78 +36,132 @@
             badge.className = "rumbles-count";
             container.appendChild(badge);
         }
-        badge.textContent = formatBadgeText(currentSettings);
+        // Only written when it changes: every write is a DOM mutation, which
+        // would wake up the page observer below, forever.
+        var text = formatBadgeText(currentSettings);
+        if (badge.textContent !== text) badge.textContent = text;
     }
 
-    function applySpeed(video) {
-        if (!video) return;
+    // --- Speed and volume -----------------------------------------------
+    // Rumble may reset both while a video starts, so they are applied again
+    // whenever the page changes - but only until the viewer picks another
+    // value in the player itself. From then on that choice is respected until
+    // the next video, or until the settings are saved again.
+    var videoStates = new WeakMap();
+    var START_GRACE_MS = 1500;
+    var INPUT_WINDOW_MS = 1000;
+    var lastInputAt = -Infinity;
+    var pointerIsDown = false;
+
+    function stateOf(video) {
+        var state = videoStates.get(video);
+        if (!state) {
+            state = { key: "", startedAt: 0, userSpeed: false, userVolume: false, speedChanged: false, originalVolume: null };
+            videoStates.set(video, state);
+        }
+        return state;
+    }
+
+    function refreshState(video) {
+        var state = stateOf(video);
+        var key = (video.currentSrc || video.src || "") + "::" + settingsSignature(currentSettings);
+        if (state.key !== key) {
+            state.key = key;
+            state.startedAt = performance.now();
+            state.userSpeed = false;
+            state.userVolume = false;
+        }
+        return state;
+    }
+
+    function viewerJustActed(state) {
+        var now = performance.now();
+        return now - state.startedAt > START_GRACE_MS && (pointerIsDown || now - lastInputAt < INPUT_WINDOW_MS);
+    }
+
+    function applySpeed(video, state) {
         if (!currentSettings.playbackEnabled) {
-            video.playbackRate = 1;
+            // Undo our own speed once, then leave the player alone.
+            if (state.speedChanged) video.playbackRate = 1;
+            state.speedChanged = false;
             return;
         }
-        var speed = Number(currentSettings.speed);
-        video.playbackRate = (!speed || isNaN(speed) || speed <= 0) ? 1 : speed;
+        if (state.userSpeed) return;
+        if (video.playbackRate !== currentSettings.speed) video.playbackRate = currentSettings.speed;
+        state.speedChanged = currentSettings.speed !== 1;
     }
 
-    // --- Volume gain ---------------------------------------------------
     // A plain <video>.volume only ever attenuates (0-1); it cannot boost
     // audio past its original loudness. Going above 100% requires routing
     // the element's audio through a Web Audio GainNode instead. That
     // routing is only set up the first time a given video is actually
     // boosted past 100%, and reused afterwards (createMediaElementSource
-    // can only ever be called once per <video>, and doing it unconditionally
-    // would also pointlessly detour normal-volume playback through
-    // Web Audio for every single video).
+    // can only ever be called once per <video> and cannot be undone).
+    var audioContext = null;
     var videoGainNodes = new WeakMap();
 
-    function getOrCreateGainNode(video) {
+    // Browsers output silence when audio from another site, loaded without
+    // CORS, goes through Web Audio. Those videos keep their normal volume.
+    function canRouteAudio(video) {
+        var src = video.currentSrc || video.src || "";
+        if (!src) return false;
+        if (src.indexOf("blob:") === 0 || video.crossOrigin !== null) return true;
+        try { return new URL(src).origin === location.origin; } catch (e) { return false; }
+    }
+
+    function boostVolume(video, gain) {
         var existing = videoGainNodes.get(video);
-        if (existing) return existing;
+        if (existing) {
+            existing.gain.value = gain;
+            if (audioContext.state !== "running") audioContext.resume();
+            return;
+        }
+        if (!canRouteAudio(video)) return;
 
         try {
-            var AudioContextCtor = window.AudioContext || window.webkitAudioContext;
-            var context = new AudioContextCtor();
-            var source = context.createMediaElementSource(video);
-            var gainNode = context.createGain();
-            source.connect(gainNode);
-            gainNode.connect(context.destination);
-
-            var nodes = { context: context, gainNode: gainNode };
-            videoGainNodes.set(video, nodes);
-            return nodes;
+            audioContext = audioContext || new (window.AudioContext || window.webkitAudioContext)();
+            // Until the viewer interacts with the page the context stays
+            // suspended, and routing into it would mute the video. The next
+            // interaction tries again.
+            if (audioContext.state !== "running") {
+                audioContext.resume();
+                return;
+            }
+            var node = audioContext.createGain();
+            audioContext.createMediaElementSource(video).connect(node);
+            node.connect(audioContext.destination);
+            node.gain.value = gain;
+            videoGainNodes.set(video, node);
         } catch (e) {
             debugLog("volume: could not set up a Web Audio gain node", e);
-            return null;
         }
     }
 
-    function applyVolume(video) {
-        if (!video) return;
-        if (!currentSettings.playbackEnabled) {
-            video.volume = 1;
-            var neutral = videoGainNodes.get(video);
-            if (neutral) neutral.gainNode.gain.value = 1;
+    function applyVolume(video, state) {
+        var percent = currentSettings.playbackEnabled ? currentSettings.volume : 100;
+        var node = videoGainNodes.get(video);
+        if (percent <= 100 && node) node.gain.value = 1;
+
+        if (percent === 100) {
+            // Neutral: keep whatever volume the viewer uses on Rumble.
+            if (state.originalVolume !== null) video.volume = state.originalVolume;
+            state.originalVolume = null;
             return;
         }
 
-        var percent = Number(currentSettings.volume);
-        if (!percent || isNaN(percent) || percent < 0) percent = 100;
-
-        if (percent <= 100) {
-            // Plain attenuation - no need to touch Web Audio at all.
-            var existing = videoGainNodes.get(video);
-            if (existing) existing.gainNode.gain.value = 1;
-            video.volume = percent / 100;
-            return;
+        if (!state.userVolume) {
+            if (state.originalVolume === null) state.originalVolume = video.volume;
+            var volume = Math.min(1, percent / 100);
+            if (video.volume !== volume) video.volume = volume;
         }
+        if (percent > 100) boostVolume(video, percent / 100);
+    }
 
-        // Boosting past 100% needs the gain node - native volume caps at 1.
-        video.volume = 1;
-        var nodes = getOrCreateGainNode(video);
-        if (nodes) {
-            if (nodes.context.state === "suspended") nodes.context.resume();
-            nodes.gainNode.gain.value = percent / 100;
-        }
+    function applyPlayback(video) {
+        if (!currentSettings) return;
+        var state = refreshState(video);
+        applySpeed(video, state);
+        applyVolume(video, state);
     }
 
     // --- Driving Rumble's own settings menu --------------------------------
@@ -117,16 +172,14 @@
     // (that one Rumble does not expose through the <video> element at all,
     // it has to be done through its menu).
     //
-    // Inspecting Rumble's actual player showed every Speed/Quality row
-    // always exists in the DOM (plain unstyled <li> elements with no class
-    // or id at all) - opening the menu only toggles inline `display` styles
-    // on them, it doesn't create/destroy anything. Dispatched (synthetic)
-    // click events reach an element's listeners regardless of whether it is
-    // currently visible, so the rows can be clicked directly by matching
-    // their text - there is no need to ever find or open the settings/gear
-    // button itself. Everything here fails silently if it can't find a
-    // matching row - the direct playbackRate assignment above still
-    // guarantees the speed itself always works either way.
+    // The rows only exist while the settings menu is open (reported and first
+    // solved by john-okeefe): opening it creates them, closing it destroys
+    // them. So the menu is opened with its panel hidden (css/inject.css), the
+    // matching rows are clicked, and it is closed again. The value in use is
+    // read from the section headers ("Speed 2x", "Quality 6.1 mbps"), to avoid
+    // clicking what is already selected - a quality click reloads the stream.
+    // Everything here fails silently if Rumble changes its markup; the speed
+    // itself still works, since it is set directly on the <video>.
 
     // Toggle this to see step-by-step logs of the native-menu automation in
     // the page's DevTools console (prefixed "[Rumble Accelerator]") - useful
@@ -160,24 +213,27 @@
         });
     }
 
-    // Rumble prefixes the currently selected row with a checkmark icon
-    // rendered as its own <span>/<svg> (no text), so no visible-text
-    // stripping is actually needed, but trimming is kept defensively.
     function normalizeMenuText(raw) {
         return (raw || "").trim();
     }
 
-    function extractMenuCandidates(pattern) {
-        var scope = document.getElementById("videoPlayer") || document;
-        var nodes = scope.querySelectorAll("li");
+    // Only the player is ever searched: the rest of the page (comments, chat)
+    // can contain list items with the same text. Theater mode moves the player
+    // to another container.
+    function playerContainers() {
+        return ["videoPlayer", "theaterVideoPlayer"].map(function (id) {
+            return document.getElementById(id);
+        }).filter(Boolean);
+    }
+
+    function menuItems(pattern) {
         var results = [];
-        for (var i = 0; i < nodes.length; i++) {
-            var el = nodes[i];
-            var text = normalizeMenuText(el.textContent);
-            if (el.children.length <= 3 && pattern.test(text)) {
-                results.push({ el: el, text: text });
-            }
-        }
+        playerContainers().forEach(function (container) {
+            container.querySelectorAll("li").forEach(function (el) {
+                var text = normalizeMenuText(el.textContent);
+                if (el.children.length <= 3 && pattern.test(text)) results.push({ el: el, text: text });
+            });
+        });
         return results;
     }
 
@@ -207,29 +263,18 @@
         return { isAuto: false, height: height, bitrateKbps: bitrateKbps };
     }
 
-    function pickClosestSpeedElement(candidates, preference) {
-        if (!candidates.length) return null;
-        var target = Number(preference);
-        if (isNaN(target)) return null;
-
-        var best = candidates[0];
-        var bestDiff = Math.abs(parseSpeedText(best.text) - target);
-        for (var i = 1; i < candidates.length; i++) {
-            var diff = Math.abs(parseSpeedText(candidates[i].text) - target);
-            if (diff < bestDiff) {
-                best = candidates[i];
-                bestDiff = diff;
-            }
-        }
-        return bestDiff < 0.5 ? best.el : null;
+    // Exact matches only: clicking 2x for a chosen 2.25x would slow the video.
+    function pickSpeedItem(candidates, speed) {
+        return candidates.filter(function (c) { return Math.abs(parseSpeedText(c.text) - speed) < 0.001; })[0] || null;
     }
 
-    function pickTargetQualityElement(candidates, preference) {
+    function pickQualityItem(candidates, preference) {
         var parsed = [];
         for (var i = 0; i < candidates.length; i++) {
             var info = parseQualityCandidate(candidates[i].text);
             if (info) {
                 info.el = candidates[i].el;
+                info.text = candidates[i].text;
                 parsed.push(info);
             }
         }
@@ -237,7 +282,7 @@
 
         if (preference === "auto") {
             for (var a = 0; a < parsed.length; a++) {
-                if (parsed[a].isAuto) return parsed[a].el;
+                if (parsed[a].isAuto) return parsed[a];
             }
             return null;
         }
@@ -252,8 +297,8 @@
             return y.bitrateKbps - x.bitrateKbps;
         });
 
-        if (preference === "highest") return withHeights[0].el;
-        if (preference === "lowest") return withHeights[withHeights.length - 1].el;
+        if (preference === "highest") return withHeights[0];
+        if (preference === "lowest") return withHeights[withHeights.length - 1];
 
         var target = parseInt(preference, 10);
         if (isNaN(target)) return null;
@@ -267,59 +312,125 @@
                 bestDiff = diff;
             }
         }
-        return best.el;
+        return best;
     }
 
-    var MENU_KIND_CONFIG = {
-        speed: {
-            pattern: SPEED_ITEM_PATTERN,
-            pick: pickClosestSpeedElement
-        },
-        quality: {
-            pattern: QUALITY_ITEM_PATTERN,
-            pick: pickTargetQualityElement
+    function findSettingsButton() {
+        var containers = playerContainers();
+        for (var i = 0; i < containers.length; i++) {
+            var gear = containers[i].querySelector('[title="Playback settings" i], [aria-label="Playback settings" i]');
+            if (gear) return gear;
         }
-    };
-
-    function applyViaNativeMenu(kind, preference, attempt, done) {
-        attempt = attempt || 0;
-        var config = MENU_KIND_CONFIG[kind];
-        if (!config || attempt > 6) {
-            debugLog(kind, "gave up after", attempt, "attempts");
-            done();
-            return;
-        }
-
-        var candidates = extractMenuCandidates(config.pattern);
-        if (!candidates.length) {
-            debugLog(kind, "no menu rows found yet (attempt " + attempt + "), retrying...");
-            setTimeout(function () { applyViaNativeMenu(kind, preference, attempt + 1, done); }, 500);
-            return;
-        }
-
-        debugLog(kind, "candidates:", candidates.map(function (c) { return c.text; }));
-        var target = config.pick(candidates, preference);
-        debugLog(kind, "target picked for preference '" + preference + "':", target ? target.textContent.trim() : "NONE");
-        if (target) simulateClick(target);
-        done();
+        return null;
     }
 
-    var menuTaskQueue = [];
-    var processingMenuTask = false;
-
-    function processNextMenuTask() {
-        if (processingMenuTask || !menuTaskQueue.length) return;
-        processingMenuTask = true;
-        var task = menuTaskQueue.shift();
-        applyViaNativeMenu(task.kind, task.preference, 0, function () {
-            processingMenuTask = false;
-            processNextMenuTask();
-        });
+    // The click handler sits on the icon wrapper inside the gear, and events
+    // only travel upwards, so the click has to start at the icon itself.
+    function clickSettingsButton(gear) {
+        simulateClick(gear.querySelector("svg") || gear.firstElementChild || gear);
     }
 
-    function queueMenuTask(kind, preference) {
-        menuTaskQueue.push({ kind: kind, preference: preference });
-        processNextMenuTask();
+    function menuIsOpen() {
+        return menuItems(SPEED_ITEM_PATTERN).length > 0 || menuItems(QUALITY_ITEM_PATTERN).length > 0;
+    }
+
+    function speedInUse() {
+        var header = menuItems(/^speed\b/i)[0];
+        return header ? parseSpeedText(header.text.replace(/^speed\s*/i, "")) : NaN;
+    }
+
+    function qualityIsInUse(item) {
+        var header = menuItems(/^quality\b/i)[0];
+        if (!header) return false;
+        var value = header.text.replace(/^quality\s*/i, "").toLowerCase();
+        return item.isAuto ? /^auto/.test(value) : item.text.toLowerCase().split(/,\s*/).pop() === value;
+    }
+
+    var MENU_STEP_MS = 300;
+    var MENU_MAX_STEPS = 60;
+    var SYNCING_ATTRIBUTE = "data-rumble-ext-syncing";
+    var menuSync = null;
+
+    // What was already asked from Rumble's menu, per <video> and page. Keyed by
+    // page and not by file, because choosing a quality changes the file: a
+    // quality the viewer picks by hand must not be overridden.
+    var menuDone = new WeakMap();
+
+    function syncMenu(video) {
+        if (!findSettingsButton() || !playerContainers().some(function (c) { return c.contains(video); })) return;
+
+        var done = menuDone.get(video);
+        if (!done || done.page !== location.pathname) {
+            done = { page: location.pathname, speed: 1, resolution: "auto" };
+            menuDone.set(video, done);
+        }
+        var speed = currentSettings.playbackEnabled ? currentSettings.speed : 1;
+        var pending = {
+            quality: done.resolution !== currentSettings.resolution,
+            speed: done.speed !== speed
+        };
+        if (menuSync || (!pending.quality && !pending.speed)) return;
+
+        done.speed = speed;
+        done.resolution = currentSettings.resolution;
+        var sync = menuSync = { steps: 0, opens: 0, openedByUs: false, gear: null, cancelled: false };
+        var wasPlaying = !video.paused;
+
+        function finish() {
+            if (sync.openedByUs && !sync.cancelled && sync.gear.isConnected && menuIsOpen()) clickSettingsButton(sync.gear);
+            if (sync.gear) sync.gear.removeAttribute(SYNCING_ATTRIBUTE);
+            menuSync = null;
+            if (wasPlaying && video.paused && !sync.cancelled && video.isConnected) {
+                var playing = video.play();
+                if (playing) playing.catch(function () {});
+            }
+            applyPlayback(video);
+            // Settings or page may have changed meanwhile.
+            if (video.isConnected) syncMenu(video);
+        }
+
+        function step() {
+            var pageChanged = location.pathname !== done.page;
+            if (sync.cancelled || pageChanged || !video.isConnected || sync.steps++ > MENU_MAX_STEPS) return finish();
+
+            if (!menuIsOpen()) {
+                if (!pending.quality && !pending.speed) return finish();
+                // Rows are only complete once the video has loaded.
+                if (video.readyState > 0) {
+                    if (sync.opens++ > 5) return finish();
+                    if (sync.gear) sync.gear.removeAttribute(SYNCING_ATTRIBUTE);
+                    sync.gear = findSettingsButton();
+                    if (!sync.gear) return finish();
+                    sync.gear.setAttribute(SYNCING_ATTRIBUTE, "");
+                    sync.openedByUs = true;
+                    clickSettingsButton(sync.gear);
+                }
+                return void setTimeout(step, MENU_STEP_MS);
+            }
+
+            // Opened by the viewer: wait until they are done with it.
+            if (!sync.openedByUs) return void setTimeout(step, MENU_STEP_MS);
+
+            // Quality first, since it reloads the video and resets the speed.
+            if (pending.quality) {
+                var item = pickQualityItem(menuItems(QUALITY_ITEM_PATTERN), done.resolution);
+                if (item) {
+                    pending.quality = false;
+                    if (!qualityIsInUse(item)) simulateClick(item.el);
+                } else if (sync.steps > MENU_MAX_STEPS / 4) {
+                    pending.quality = false;
+                }
+                return void setTimeout(step, MENU_STEP_MS);
+            }
+            if (pending.speed) {
+                pending.speed = false;
+                var row = pickSpeedItem(menuItems(SPEED_ITEM_PATTERN), done.speed);
+                if (row && Math.abs(speedInUse() - done.speed) > 0.001) simulateClick(row.el);
+                return void setTimeout(step, MENU_STEP_MS);
+            }
+            finish();
+        }
+        step();
     }
 
     function settingsSignature(settings) {
@@ -411,7 +522,8 @@
     // not match that rail's layout, so this mirrors the shape of a
     // ".rum-shorts__screen__action" item (span + inline SVG) instead. Size
     // and centering are set explicitly since the original relies on a
-    // build-hashed class for that, which can't be reused here. A square
+    // build-hashed class for that, which can't be reused here (they live in
+    // css/inject.css). A square
     // 24x24 viewBox (matching the explicit width/height) keeps the icon
     // from being stretched, unlike the mismatched 16x17 one used earlier.
     function buildShortsDownloadAction() {
@@ -419,16 +531,6 @@
         action.className = "rum-shorts__screen__action " + DOWNLOAD_BUTTON_CLASS;
         action.setAttribute("role", "button");
         action.tabIndex = 0;
-        action.style.cursor = "pointer";
-        action.style.display = "flex";
-        action.style.alignItems = "center";
-        action.style.justifyContent = "center";
-        action.style.width = "36px";
-        action.style.height = "36px";
-        action.style.borderRadius = "50%";
-        action.style.background = "#22c55e"; // same accent green used in the popup UI
-        action.style.color = "#fff";
-        action.style.margin = "4px 0";
         action.title = chrome.i18n.getMessage("downloadButton") || "Download";
 
         var svgNS = "http://www.w3.org/2000/svg";
@@ -441,13 +543,15 @@
         svg.setAttribute("stroke-width", "2");
         svg.setAttribute("stroke-linecap", "round");
         svg.setAttribute("stroke-linejoin", "round");
-        svg.style.color = "currentColor";
         var path = document.createElementNS(svgNS, "path");
         path.setAttribute("d", "M12 3V15M12 15L8 11M12 15L16 11M4 21H20");
         svg.appendChild(path);
         action.appendChild(svg);
 
         action.addEventListener("click", handleDownloadClick, true);
+        action.addEventListener("keydown", function (event) {
+            if (event.key === "Enter" || event.key === " ") handleDownloadClick(event);
+        });
         return action;
     }
 
@@ -477,20 +581,23 @@
             var button = buttons[i];
             var scope = resolveDownloadScope(button);
             var downloadable = isDownloadableVideo(scope.querySelector("video"));
-            button.style.display = downloadable ? "" : "none";
+            button.classList.toggle("is-unavailable", !downloadable);
             button.disabled = !downloadable;
         }
     }
 
     function sanitizeFilename(name) {
         var cleaned = (name || "").replace(/\s*-\s*Rumble\s*$/i, "").trim();
-        cleaned = cleaned.replace(/[\\/:*?"<>|]+/g, "_").slice(0, 150);
+        // Browsers refuse names with these characters, or with dots or spaces
+        // at either end.
+        cleaned = cleaned.replace(/[\\/:*?"<>|~\x00-\x1f\u200b-\u200f\u202a-\u202e]+/g, "_").slice(0, 150);
+        cleaned = cleaned.replace(/^[._\s]+|[.\s]+$/g, "");
         return cleaned || "rumble-video";
     }
 
     function guessExtension(url) {
-        var match = /\.([a-z0-9]{2,4})(?:\?|#|$)/i.exec(url || "");
-        return match ? match[1] : "mp4";
+        var match = /\.(mp4|webm|m4v|mov|mkv|ogv)(?:[?#]|$)/i.exec(url || "");
+        return match ? match[1].toLowerCase() : "mp4";
     }
 
     function handleDownloadClick(event) {
@@ -510,116 +617,146 @@
 
         var filename = sanitizeFilename(document.title) + "." + guessExtension(url);
         button.dataset.rumbleDownloading = "1";
-        button.style.opacity = "0.6";
 
-        chrome.runtime.sendMessage({ type: "rumbleDownloadVideo", url: url, filename: filename }, function (response) {
+        function finish(ok) {
             button.dataset.rumbleDownloading = "0";
-            button.style.opacity = "";
-            if (chrome.runtime.lastError || !response || !response.ok) {
-                debugLog("download failed", chrome.runtime.lastError, response);
-                window.alert(chrome.i18n.getMessage("downloadFailed"));
-            }
-        });
+            if (!ok) window.alert(failedMessage);
+        }
+
+        // Fallback text: after an update, open pages lose access to the extension.
+        var failedMessage = "Download failed. Reload the page and try again.";
+
+        try {
+            failedMessage = chrome.i18n.getMessage("downloadFailed") || failedMessage;
+            chrome.runtime.sendMessage({ type: "rumbleDownloadVideo", url: url, filename: filename }, function (response) {
+                var error = chrome.runtime.lastError;
+                if (error) debugLog("download failed", error);
+                finish(!error && response && response.ok);
+            });
+        } catch (e) {
+            finish(false);
+        }
+    }
+
+    // Rumble redraws parts of the page and can drop the button while keeping
+    // the element it was next to, so what counts is the button being there.
+    var insertedButtons = new WeakMap();
+
+    function hasButton(anchor) {
+        var button = insertedButtons.get(anchor);
+        return !!(button && button.isConnected && button.parentNode === anchor.parentNode);
+    }
+
+    function attachButton(anchor, button, before) {
+        var old = insertedButtons.get(anchor);
+        if (old) old.remove();
+        insertedButtons.set(anchor, button);
+        downloadButtonAnchors.set(button, anchor);
+        anchor.parentNode.insertBefore(button, before);
     }
 
     function insertDownloadButtons() {
-        var followBtns = document.querySelectorAll(FOLLOW_BUTTON_SELECTOR);
-        for (var i = 0; i < followBtns.length; i++) {
-            var followBtn = followBtns[i];
-            if (followBtn.dataset.rumbleDownloadAttached === "1" || !followBtn.parentNode) continue;
+        document.querySelectorAll(FOLLOW_BUTTON_SELECTOR).forEach(function (follow) {
+            if (follow.parentNode && !hasButton(follow)) attachButton(follow, buildDownloadButton(), follow.nextSibling);
+        });
 
-            followBtn.dataset.rumbleDownloadAttached = "1";
-            var button = buildDownloadButton();
-            downloadButtonAnchors.set(button, followBtn);
-            followBtn.parentNode.insertBefore(button, followBtn.nextSibling);
-        }
-
-        var commentIcons = document.querySelectorAll(SHORTS_COMMENTS_ICON_SELECTOR);
-        for (var j = 0; j < commentIcons.length; j++) {
-            var commentsAction = commentIcons[j].closest("." + SHORTS_ACTION_CLASS);
-            if (!commentsAction || commentsAction.dataset.rumbleDownloadAttached === "1" || !commentsAction.parentNode) continue;
-
-            commentsAction.dataset.rumbleDownloadAttached = "1";
-            var shortsAction = buildShortsDownloadAction();
-            downloadButtonAnchors.set(shortsAction, commentsAction);
-            commentsAction.parentNode.insertBefore(shortsAction, commentsAction);
-        }
+        document.querySelectorAll(SHORTS_COMMENTS_ICON_SELECTOR).forEach(function (icon) {
+            var comments = icon.closest("." + SHORTS_ACTION_CLASS);
+            if (comments && comments.parentNode && !hasButton(comments)) attachButton(comments, buildShortsDownloadAction(), comments);
+        });
 
         updateAllDownloadButtonsState();
     }
 
-    function handleVideoReady(video) {
-        applySpeed(video);
-        applyVolume(video);
-        insertOrUpdateBadge();
-        insertDownloadButtons();
-
-        var srcKey = video.currentSrc || video.src || "";
-        var signature = srcKey + "::" + settingsSignature(currentSettings);
-        if (video.dataset.rumbleSyncedFor !== signature) {
-            video.dataset.rumbleSyncedFor = signature;
-            debugLog("queuing sync for settings", currentSettings);
-            if (currentSettings.playbackEnabled) {
-                queueMenuTask("speed", currentSettings.speed);
-            }
-            if (currentSettings.resolution !== "auto") {
-                queueMenuTask("quality", currentSettings.resolution);
-            }
-        }
-    }
-
     // --- Wiring --------------------------------------------------------
 
-    // 'play' does not bubble, but it does fire during the capture phase, so
-    // a single listener on document catches it for any video Rumble adds
-    // later on, instead of binding only to the video present at load time.
-    document.addEventListener("play", function (event) {
-        if (event.target && event.target.tagName === "VIDEO") {
-            handleVideoReady(event.target);
-        }
-    }, true);
+    function syncVideo(video) {
+        applyPlayback(video);
+        if (currentSettings) syncMenu(video);
+    }
 
-    document.addEventListener("loadedmetadata", function (event) {
-        if (event.target && event.target.tagName === "VIDEO") {
-            applySpeed(event.target);
-            applyVolume(event.target);
-            updateAllDownloadButtonsState();
-        }
-    }, true);
-
-    var syncWithPage = rumbleDebounce(function () {
+    function syncWithPage() {
         insertOrUpdateBadge();
         insertDownloadButtons();
-        var video = document.querySelector("video");
-        if (video && !video.paused) {
-            handleVideoReady(video);
-        }
-    }, 400);
-
-    var pageObserver = new MutationObserver(syncWithPage);
-    pageObserver.observe(document.documentElement, { childList: true, subtree: true });
-
-    if (chrome.storage && chrome.storage.onChanged) {
-        chrome.storage.onChanged.addListener(function (changes, area) {
-            if (area !== "local") return;
-            rumbleGetSettings(function (settings) {
-                currentSettings = settings;
-                var video = document.querySelector("video");
-                if (video) handleVideoReady(video);
-                insertOrUpdateBadge();
-                insertDownloadButtons();
-            });
+        document.querySelectorAll("video").forEach(function (video) {
+            if (!video.paused) syncVideo(video);
         });
     }
 
-    rumbleGetSettings(function (settings) {
-        currentSettings = settings;
+    // Media events do not bubble, but they do fire during the capture phase,
+    // so one listener on document covers any video Rumble adds later on.
+    function onVideoEvent(type, handler) {
+        document.addEventListener(type, function (event) {
+            if (currentSettings && event.target && event.target.tagName === "VIDEO") handler(event.target);
+        }, true);
+    }
+
+    onVideoEvent("play", function (video) {
+        syncVideo(video);
         insertOrUpdateBadge();
         insertDownloadButtons();
-        var video = document.querySelector("video");
-        if (video) {
-            applySpeed(video);
-            applyVolume(video);
-        }
     });
+    onVideoEvent("loadedmetadata", function (video) {
+        applyPlayback(video);
+        updateAllDownloadButtonsState();
+    });
+    onVideoEvent("ratechange", function (video) {
+        var state = stateOf(video);
+        if (video.playbackRate !== currentSettings.speed && viewerJustActed(state)) state.userSpeed = true;
+    });
+    onVideoEvent("volumechange", function (video) {
+        var state = stateOf(video);
+        if (video.volume !== Math.min(1, currentSettings.volume / 100) && viewerJustActed(state)) state.userVolume = true;
+    });
+
+    // Tells the viewer's own changes from Rumble's. Clicks this script
+    // dispatches are not "trusted", so they never count.
+    ["pointerdown", "pointerup", "pointercancel", "keydown", "wheel"].forEach(function (type) {
+        window.addEventListener(type, function (event) {
+            if (!event.isTrusted) return;
+            lastInputAt = performance.now();
+            if (type === "pointerdown") pointerIsDown = true;
+            if (type === "pointerup" || type === "pointercancel") pointerIsDown = false;
+
+            // The viewer reached for the menu while it was open and hidden.
+            if (type === "pointerdown" && menuSync && menuSync.gear && menuSync.gear.contains(event.target)) {
+                if (menuIsOpen()) clickSettingsButton(menuSync.gear);
+                menuSync.gear.removeAttribute(SYNCING_ATTRIBUTE);
+                menuSync.cancelled = true;
+            }
+
+            // Boosting needs an interaction before the browser allows it.
+            if (type !== "wheel" && currentSettings && currentSettings.playbackEnabled && currentSettings.volume > 100) {
+                if (audioContext && audioContext.state !== "running") {
+                    audioContext.resume().then(syncWithPage, function () {});
+                }
+            }
+        }, { capture: true, passive: true });
+    });
+
+    // At most once every 400ms, and never postponed: a live chat changes the
+    // page non-stop, and waiting for it to calm down would mean never running.
+    var syncScheduled = false;
+    new MutationObserver(function () {
+        if (syncScheduled) return;
+        syncScheduled = true;
+        setTimeout(function () {
+            syncScheduled = false;
+            syncWithPage();
+        }, 400);
+    }).observe(document.documentElement, { childList: true, subtree: true });
+
+    function loadSettings() {
+        rumbleGetSettings(function (settings) {
+            currentSettings = settings;
+            insertOrUpdateBadge();
+            insertDownloadButtons();
+            document.querySelectorAll("video").forEach(syncVideo);
+        });
+    }
+
+    chrome.storage.onChanged.addListener(function (changes, area) {
+        if (area === "local" && changes[RUMBLE_STORAGE_KEY]) loadSettings();
+    });
+    loadSettings();
 })();

@@ -16,6 +16,26 @@ var RUMBLE_DEFAULT_SETTINGS = {
 // heights that get matched to the closest quality the player exposes.
 var RUMBLE_RESOLUTION_OPTIONS = ["auto", "highest", "1080", "720", "480", "360", "240", "lowest"];
 
+var RUMBLE_SPEED_MIN = 0.25;
+var RUMBLE_SPEED_MAX = 10;
+var RUMBLE_VOLUME_MAX = 300;
+
+function rumbleClamp(value, fallback, min, max) {
+    var number = parseFloat(value);
+    return isNaN(number) ? fallback : Math.min(max, Math.max(min, number));
+}
+
+// Older versions could save values that never worked, such as a speed of 0.
+function rumbleNormalizeSettings(settings) {
+    var speed = parseFloat(settings.speed);
+    return {
+        speed: speed > 0 ? rumbleClamp(speed, 1, RUMBLE_SPEED_MIN, RUMBLE_SPEED_MAX) : 1,
+        volume: rumbleClamp(settings.volume, 100, 0, RUMBLE_VOLUME_MAX),
+        playbackEnabled: settings.playbackEnabled !== false,
+        resolution: RUMBLE_RESOLUTION_OPTIONS.indexOf(settings.resolution) === -1 ? "auto" : settings.resolution
+    };
+}
+
 // Wraps chrome.storage.local.get and migrates the legacy single-value
 // "key" entry (just a speed number) to the new settings object.
 function rumbleGetSettings(callback) {
@@ -36,7 +56,7 @@ function rumbleGetSettings(callback) {
             }
         }
 
-        callback(settings);
+        callback(rumbleNormalizeSettings(settings));
     });
 }
 
@@ -48,15 +68,4 @@ function rumbleSaveSettings(settings, callback) {
             if (callback) callback();
         });
     });
-}
-
-function rumbleDebounce(fn, waitMs) {
-    var timeoutId = null;
-    return function () {
-        var args = arguments;
-        clearTimeout(timeoutId);
-        timeoutId = setTimeout(function () {
-            fn.apply(null, args);
-        }, waitMs);
-    };
 }
